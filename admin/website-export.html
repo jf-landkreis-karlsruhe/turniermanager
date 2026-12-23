@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Website-Export</title>
+  <script src="apiBaseApi.js"></script>
+  <script src="config.js"></script>
+  <script src="request.js"></script>
+  <script src="/tailwind.css"></script>
+</head>
+
+<body class="bg-gray-50 p-5">
+  <main class="max-w-2xl mx-auto space-y-6">
+    <a href="index.html" class="text-blue-700 underline">Zur Übersicht</a>
+    <h1 class="text-3xl font-bold text-gray-800">Website-Export</h1>
+    <div id="notice" class="hidden" role="status"></div>
+
+    <section class="bg-white p-6 rounded-lg shadow-sm">
+      <dl class="space-y-3" id="details"></dl>
+      <div class="flex flex-wrap gap-3 mt-6">
+        <button id="upload" disabled
+          class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium rounded-md">Jetzt
+          hochladen</button>
+        <button id="toggle" disabled
+          class="px-4 py-2 border border-gray-300 disabled:opacity-50 font-medium rounded-md"></button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const notice = document.getElementById('notice');
+    const uploadButton = document.getElementById('upload');
+    const toggleButton = document.getElementById('toggle');
+    let current = null;
+
+    function render(status) {
+      current = status;
+      const configured = status.target !== null;
+      const rows = configured ? [
+        ['Ziel', status.target],
+        ['Automatisch', status.enabled ? `alle ${status.intervalSeconds} Sekunden` : 'pausiert'],
+        ['Zuletzt hochgeladen', status.lastSuccess
+          ? new Date(status.lastSuccess).toLocaleString('de-DE') : 'noch nie'],
+        ['Dateien', status.files.join(', ') || 'keine'],
+        ['Weitere Instanzen', status.peerUrls.join(', ') || 'keine']
+      ] : [['Ziel', 'Nicht eingerichtet. In deploy/.env fehlen die FTP-Zugangsdaten.']];
+      if (status.lastError) rows.push(['Fehler beim letzten Versuch', status.lastError]);
+      status.warnings.forEach(warning => rows.push(['Hinweis', warning]));
+
+      document.getElementById('details').replaceChildren(...rows.map(([name, value]) => {
+        const row = document.createElement('div');
+        const term = document.createElement('dt');
+        term.className = 'text-sm text-gray-600';
+        term.textContent = name;
+        const description = document.createElement('dd');
+        description.className = name.startsWith('Fehler') ? 'text-red-700' : '';
+        description.textContent = value;
+        row.append(term, description);
+        return row;
+      }));
+      uploadButton.disabled = !configured;
+      toggleButton.disabled = !configured;
+      toggleButton.textContent = status.enabled ? 'Automatik pausieren' : 'Automatik fortsetzen';
+    }
+
+    async function load() {
+      try {
+        render(await request('/export/website'));
+      } catch (error) {
+        showNotice(notice, false, error.message);
+      }
+    }
+
+    uploadButton.addEventListener('click', async () => {
+      uploadButton.disabled = true;
+      showNotice(notice, true, 'Wird hochgeladen …');
+      try {
+        const status = await request('/export/website/upload', { method: 'POST' });
+        render(status);
+        showNotice(notice, !status.lastError, status.lastError ? 'Das Hochladen hat nicht geklappt.' : 'Hochgeladen.');
+      } catch (error) {
+        showNotice(notice, false, error.message);
+      } finally {
+        uploadButton.disabled = false;
+      }
+    });
+
+    toggleButton.addEventListener('click', async () => {
+      try {
+        render(await request('/export/website/enabled', { method: 'PUT', body: JSON.stringify(!current.enabled) }));
+        showNotice(notice, true, '');
+      } catch (error) {
+        showNotice(notice, false, error.message);
+      }
+    });
+
+    load();
+    setInterval(load, 10000);
+  </script>
+</body>
+
+</html>

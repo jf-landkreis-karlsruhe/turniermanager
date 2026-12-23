@@ -20,6 +20,14 @@ services:
       - ADMIN_PASSWORD=admin
       - SPRING_DATASOURCE_URL=jdbc:mariadb://turnier-maria:3306/turnier
       - TZ=Europe/Berlin
+      # Website-Export: ohne FTP_HOST wird nichts hochgeladen
+      - FTP_HOST=${FTP_HOST:-}
+      - FTP_USER=${FTP_USER:-}
+      - FTP_PASS=${FTP_PASS:-}
+      - FTP_PATH=${FTP_PATH:-/data}
+      - FTP_TLS=${FTP_TLS:-false}
+      - SYNC_INTERVAL=${SYNC_INTERVAL:-30}
+      - EXPORT_PEER_URLS=${EXPORT_PEER_URLS:-}
     depends_on:
       database:
         condition: service_healthy
@@ -65,17 +73,3 @@ services:
         mariadb-dump -h turnier-maria -u root turnier > $$FILENAME;
         echo \"Backup gespeichert: $$FILENAME\";
       done"
-
-  turnier-sync:
-    image: ghcr.io/jf-landkreis-karlsruhe/turnier-sync:latest
-    restart: always
-    environment:
-      - BACKEND_URLS=${BACKEND_URLS:-http://turnier-backend:8080}
-      - FTP_HOST=${FTP_HOST}
-      - FTP_USER=${FTP_USER}
-      - FTP_PASS=${FTP_PASS}
-      - FTP_PATH=${FTP_PATH:-/data}
-      - FTP_TLS=${FTP_TLS:-false}
-      - SYNC_INTERVAL=${SYNC_INTERVAL:-30}
-    depends_on:
-      - turnier-backend

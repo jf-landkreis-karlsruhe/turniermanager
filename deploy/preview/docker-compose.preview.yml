@@ -23,6 +23,11 @@ services:
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: admin
       SPRING_DATASOURCE_URL: jdbc:mariadb://preview-maria:3306/turnier
+      # Export direkt in das Volume des Live-Tickers, kein FTP noetig
+      EXPORT_DIRECTORY: /ticker-data
+      SYNC_INTERVAL: "15"
+    volumes:
+      - ticker-data:/ticker-data
     depends_on:
       database:
         condition: service_healthy
@@ -63,35 +68,6 @@ services:
       BACKEND_URL: http://turnier-backend:8080
     volumes:
       - ticker-data:/ftp-data
-    depends_on:
-      - turnier-backend
-
-  # Preview-Sync: holt Export-Daten und schreibt direkt ins Volume (kein FTP noetig)
-  # preview-sync:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.seed
-  #   entrypoint: ["sh", "/preview-sync.sh"]
-  #   environment:
-  #     BACKEND_URL: http://turnier-backend:8080
-  #     SYNC_INTERVAL: "15"
-  #   volumes:
-  #     - ticker-data:/data
-  #   depends_on:
-  #     - turnier-backend
-  #   restart: unless-stopped
-
-  turnier-sync:
-    build: ../../sync
-    restart: always
-    environment:
-      - BACKEND_URLS=${BACKEND_URLS:-http://turnier-backend:8080}
-      - FTP_HOST=${FTP_HOST}
-      - FTP_USER=${FTP_USER}
-      - FTP_PASS=${FTP_PASS}
-      - FTP_PATH=${FTP_PATH:-/data}
-      - FTP_TLS=${FTP_TLS:-false}
-      - SYNC_INTERVAL=${SYNC_INTERVAL:-30}
     depends_on:
       - turnier-backend
 
