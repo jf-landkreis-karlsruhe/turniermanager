@@ -25,6 +25,7 @@ public class ExportService {
     private final ScheduledGameRepository scheduledGameRepository;
     private final ScheduledItemRepository scheduledItemRepository;
     private final ScheduledBreakRepository scheduledBreakRepository;
+    private final RoundRepository roundRepository;
     private final RoundStatsService roundStatsService;
 
     private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
@@ -122,6 +123,8 @@ public class ExportService {
     }
 
     private List<ExportTableDTO> mapTables(AgeGroup ageGroup) {
+        // Pausen können schon vor der ersten Runde angelegt sein
+        if (roundRepository.count() == 0) return List.of();
         return roundStatsService.getStatsByAgeGroup(ageGroup.getId()).leagueTables().stream()
                 .map(table -> new ExportTableDTO(table.leagueName(), mapTableRows(table.teams())))
                 .toList();

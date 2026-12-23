@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -25,7 +26,6 @@ public class GameScoreService {
 
     private final RoundRepository roundRepository;
     private final ScheduledItemRepository scheduledItemRepository;
-    private final TournamentRepository tournamentRepository;
 
     @Transactional
     public ScheduledGame updateGameScore(GameScoreUpdateDTO dto) {
@@ -97,7 +97,6 @@ public class GameScoreService {
 
     @Transactional(readOnly = true)
     public List<GameScheduleDateTimeDTO> getActiveGamesSortedDateTimeList() {
-        int playTimeInSeconds = tournamentRepository.findAll().getFirst().getPlayTimeInSeconds();
         Round activeRound = getActiveRound();
 
         // 1. Alle ScheduleItems laden
@@ -105,6 +104,8 @@ public class GameScoreService {
 
         // 2. Gruppieren nach exakter Startzeit (TreeMap für chronologische Sortierung)
         TreeMap<LocalDateTime, List<GameDTO>> groupedGames = new TreeMap<>();
+        // Nach einem Rundenwechsel können Pausen noch die Dauer der vorigen Runde haben
+        Map<LocalDateTime, Integer> durations = new HashMap<>();
 
         for (ScheduleItem item : allItems) {
             GameDTO dto;
@@ -114,7 +115,7 @@ public class GameScoreService {
                 ScheduledGame game = scheduledGameRepository.findByScheduleItem(item)
                         .orElse(null);
                 if (game == null) continue;
-                if (item.getStatus() != GameStatus.SCHEDULED) continue;
+                if (!item.getStatus().isOpen()) continue;
 
                 String leagueName = activeRound.getLeagues().stream()
                         .filter(l -> l.getTeams().contains(game.getTeamA()))
@@ -140,7 +141,7 @@ public class GameScoreService {
 
                 if (breaks == null) continue;
                 // Logik für eine Pause (ItemType ist BREAK oder CLEANING etc.)
-                if (item.getStatus() != GameStatus.SCHEDULED) continue;
+                if (!item.getStatus().isOpen()) continue;
                 dto = new GameDTO(
                         breaks.getId(),
                         item.getStartTime(),
@@ -155,13 +156,20 @@ public class GameScoreService {
                 );
             }
 
+            durations.merge(item.getStartTime(),
+                    (int) Duration.between(item.getStartTime(), item.getEndTime()).getSeconds(), Math::max);
             groupedGames.computeIfAbsent(item.getStartTime(), k -> new ArrayList<>()).add(dto);
         }
 
-        // 3. Mapping in die finale Liste der Zeit-Slots
+        // 3. Mapping in die finale Liste der Zeit-Slots. Laufende Spiele stehen immer oben, denn nur der
+        // oberste Slot kann beendet werden.
         return groupedGames.entrySet().stream()
-                .map(entry -> new GameScheduleDateTimeDTO(entry.getKey(), entry.getValue().stream().sorted(Comparator.comparing(GameDTO::pitch)).toList(), playTimeInSeconds))
+                .map(entry -> new GameScheduleDateTimeDTO(entry.getKey(), entry.getValue().stream().sorted(Comparator.comparing(GameDTO::pitch)).toList(), durations.get(entry.getKey())))
+                .sorted(Comparator.comparing(slot -> !isRunning(slot)))
                 .collect(Collectors.toList());
     }
 
+    private static boolean isRunning(GameScheduleDateTimeDTO slot) {
+        return slot.games().stream().anyMatch(game -> game.status().equals(GameStatus.IN_PROGRESS.toString()));
+    }
 }

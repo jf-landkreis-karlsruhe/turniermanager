@@ -12,12 +12,17 @@ import de.jf.karlsruhe.model.enums.ScheduledItemType;
 import de.jf.karlsruhe.model.repos.*;
 import de.jf.karlsruhe.util.FairFixtureSelector;
 import de.jf.karlsruhe.util.RoundRobinScheduler;
+import de.jf.karlsruhe.util.RoundRobinScheduler.GamePair;
+import de.jf.karlsruhe.util.SlotPlanner;
+import de.jf.karlsruhe.util.SlotPlanner.PlannedGame;
+import de.jf.karlsruhe.util.TeamRanking;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -34,26 +39,7 @@ public class GamePlanGeneratorService {
     private final TeamRepository teamRepository;
     private final AgeGroupRepository ageGroupRepository;
     private final ScheduledBreakRepository scheduledBreakRepository;
-
-    /**
-     * Sammelt die nächstverfügbare Startzeit für alle Pitches einer Altersgruppe,
-     * unter Berücksichtigung der Break Time.
-     *
-     * @param earliestStart Vor diesem Zeitpunkt wird kein Spiel geplant.
-     */
-    public Map<Pitch, LocalDateTime> getNextAvailableTimePerPitch(
-            AgeGroup ageGroup, LocalDateTime earliestStart, int initialBreakSeconds) {
-
-        Map<Pitch, LocalDateTime> pitchNextAvailableTimes = new HashMap<>();
-        for (Pitch pitch : pitchRepository.findByAgeGroup(ageGroup)) {
-            LocalDateTime nextAvailableTime = scheduledItemRepository.findLatestEndTimeByPitchId(pitch.getId())
-                    .map(time -> time.plusSeconds(initialBreakSeconds))
-                    .filter(time -> time.isAfter(earliestStart))
-                    .orElse(earliestStart);
-            pitchNextAvailableTimes.put(pitch, nextAvailableTime);
-        }
-        return pitchNextAvailableTimes;
-    }
+    private final ScheduleConflictChecker conflictChecker;
 
     /**
      * Frühester Beginn einer Altersgruppe. Eine eigene Startzeit wird auf das nächste gemeinsame Zeitfenster
@@ -69,114 +55,57 @@ public class GamePlanGeneratorService {
         return roundStart.plusSeconds(slots * slot);
     }
 
-    /**
-     * Findet den Pitch, der am frühesten verfügbar ist, basierend auf der aktuellen Map.
-     *
-     * @param pitchNextAvailableTimes Die Map der Pitches und ihrer nächsten freien Zeitpunkte.
-     * @return Der Pitch, der am frühesten frei wird.
-     */
-    public Pitch findBestAvailablePitch(Map<Pitch, LocalDateTime> pitchNextAvailableTimes) {
-        if (pitchNextAvailableTimes.isEmpty()) {
-            throw new IllegalStateException("Keine Pitches zur Planung verfügbar.");
-        }
-
-        return pitchNextAvailableTimes.entrySet().stream()
-                .min(Map.Entry.comparingByValue())
-                .map(Map.Entry::getKey)
-                .orElseThrow(() -> new IllegalStateException("Interner Fehler: Konnte keinen besten Pitch finden."));
+    private SlotPlanner createSlotPlanner(AgeGroup ageGroup, LocalDateTime roundStart, Tournament tournament) {
+        return new SlotPlanner(
+                earliestStart(ageGroup, roundStart, tournament),
+                Duration.ofSeconds(tournament.getPlayTimeInSeconds()),
+                Duration.ofSeconds(tournament.getBreakTimeInSeconds()),
+                pitchRepository.findByAgeGroup(ageGroup),
+                scheduledItemRepository.findAll());
     }
 
+    /** Plant die Ligen einer Altersgruppe gemeinsam, abwechselnd ein Spiel je Liga. */
+    private void generateScheduleForLeagues(List<League> leagues, Tournament tournament, LocalDateTime roundStart) {
+        Map<UUID, League> leagueByTeam = new HashMap<>();
+        leagues.forEach(league -> league.getTeams().forEach(team -> leagueByTeam.put(team.getId(), league)));
 
-    public record GameSchedulingTask(
-            ScheduledGame game,
-            League league,
-            AgeGroup ageGroup
-    ) {
+        List<GamePair> pairs = interleave(leagues.stream()
+                .map(league -> RoundRobinScheduler.generateSortedFixtures(league.getTeams())).toList());
+        save(createSlotPlanner(leagues.getFirst().getAgeGroup(), roundStart, tournament).plan(pairs), leagueByTeam);
     }
 
-    @Transactional
-    public void generateScheduleForMultipleLeague(List<League> leagues, Tournament tournament, LocalDateTime roundStart) {
-        List<List<GameSchedulingTask>> tasksPerLeague = new ArrayList<>();
-
-        for (League league : leagues) {
-            List<GameSchedulingTask> tasks = prepareTasksForLeague(league);
-            tasksPerLeague.add(tasks);
-        }
-
-        Queue<GameSchedulingTask> queuedTasks = mergeTasksRoundRobin(tasksPerLeague);
-
-        Map<AgeGroup, Map<Pitch, LocalDateTime>> ageGroupPitchMaps = new HashMap<>();
-
-        int playTimeSeconds = tournament.getPlayTimeInSeconds();
-        int breakTimeSeconds = tournament.getBreakTimeInSeconds();
-        Duration gameDuration = Duration.ofSeconds(playTimeSeconds);
-        int nextNumber = getNextGameNumber();
-
-        while (!queuedTasks.isEmpty()) {
-            GameSchedulingTask task = queuedTasks.poll();
-            ScheduledGame game = task.game();
-            AgeGroup ageGroup = task.ageGroup();
-
-            Map<Pitch, LocalDateTime> pitchNextAvailableTimes = ageGroupPitchMaps.computeIfAbsent(ageGroup,
-                    ag -> getNextAvailableTimePerPitch(ag, earliestStart(ag, roundStart, tournament), breakTimeSeconds));
-
-            Pitch bestPitch = findBestAvailablePitch(pitchNextAvailableTimes);
-            LocalDateTime startTime = pitchNextAvailableTimes.get(bestPitch);
-            LocalDateTime endTime = startTime.plus(gameDuration);
-
-            // 1. ScheduleItem erstellen & speichern
-            ScheduleItem gameItem = scheduledItemRepository.save(ScheduleItem.builder()
-                    .ageGroup(ageGroup)
-                    .itemType(ScheduledItemType.GAME)
-                    .startTime(startTime)
-                    .endTime(endTime)
-                    .scheduledPitch(bestPitch)
-                    .status(GameStatus.SCHEDULED)
-                    .league(task.league()) // Hier haben wir Zugriff auf die Liga!
-                    .build());
-
-            // 2. Game verknüpfen & speichern
-            game.setScheduleItem(gameItem);
-            game.setGameNumber(nextNumber++);
-            scheduledGameRepository.save(game);
-
-            // 3. Nächste freie Zeit auf diesem Platz aktualisieren
-            pitchNextAvailableTimes.put(bestPitch, endTime.plusSeconds(breakTimeSeconds));
-        }
-    }
-
-    // Hilfsmethode: Erzeugt die Tasks
-    public List<GameSchedulingTask> prepareTasksForLeague(League league) {
-        List<RoundRobinScheduler.GamePair> allFixtures = RoundRobinScheduler.generateSortedFixtures(league.getTeams());
-
-        return allFixtures.stream().map(pairing -> {
-            ScheduledGame game = ScheduledGame.builder()
-                    .teamA(pairing.teamA())
-                    .teamB(pairing.teamB())
-                    .build();
-            return new GameSchedulingTask(game, league, league.getAgeGroup());
-        }).collect(Collectors.toList());
-    }
-
-    // Hilfsmethode: Das Round-Robin-Merging für Tasks
-    public Queue<GameSchedulingTask> mergeTasksRoundRobin(List<List<GameSchedulingTask>> tasksPerLeague) {
-        Queue<GameSchedulingTask> interleavedQueue = new LinkedList<>();
-        boolean itemsRemaining = true;
-        int index = 0;
-
-        while (itemsRemaining) {
-            itemsRemaining = false;
-            for (List<GameSchedulingTask> leagueTasks : tasksPerLeague) {
-                if (index < leagueTasks.size()) {
-                    interleavedQueue.add(leagueTasks.get(index));
-                    itemsRemaining = true;
-                }
+    private static List<GamePair> interleave(List<List<GamePair>> pairsPerLeague) {
+        List<GamePair> interleaved = new ArrayList<>();
+        int longest = pairsPerLeague.stream().mapToInt(List::size).max().orElse(0);
+        for (int i = 0; i < longest; i++) {
+            for (List<GamePair> pairs : pairsPerLeague) {
+                if (i < pairs.size()) interleaved.add(pairs.get(i));
             }
-            index++;
         }
-        return interleavedQueue;
+        return interleaved;
     }
 
+    private void save(List<PlannedGame> plan, Map<UUID, League> leagueByTeam) {
+        int nextNumber = getNextGameNumber();
+        for (PlannedGame planned : plan) {
+            League league = leagueByTeam.get(planned.pair().teamA().getId());
+            ScheduleItem item = scheduledItemRepository.save(ScheduleItem.builder()
+                    .ageGroup(league.getAgeGroup())
+                    .itemType(ScheduledItemType.GAME)
+                    .startTime(planned.start())
+                    .endTime(planned.end())
+                    .scheduledPitch(planned.pitch())
+                    .status(GameStatus.SCHEDULED)
+                    .league(league)
+                    .build());
+            scheduledGameRepository.save(ScheduledGame.builder()
+                    .teamA(planned.pair().teamA())
+                    .teamB(planned.pair().teamB())
+                    .gameNumber(nextNumber++)
+                    .scheduleItem(item)
+                    .build());
+        }
+    }
 
     /**
      * Plant die Spiele einer Liga.
@@ -184,68 +113,44 @@ public class GamePlanGeneratorService {
      * @param latestEnd Alle Spiele müssen bis dahin beendet sein, {@code null} für jeder gegen jeden.
      */
     private PlannedAgeGroupDTO generateScheduleForSingleLeague(League league, Tournament tournament, LocalDateTime latestEnd) {
-        AgeGroup ageGroup = league.getAgeGroup();
-        int breakTimeSeconds = tournament.getBreakTimeInSeconds();
-        Duration gameDuration = Duration.ofSeconds(tournament.getPlayTimeInSeconds());
-        Map<Pitch, LocalDateTime> pitchNextAvailableTimes = getNextAvailableTimePerPitch(
-                ageGroup, earliestStart(ageGroup, tournament.getStartTime(), tournament), breakTimeSeconds);
+        SlotPlanner planner = createSlotPlanner(league.getAgeGroup(), tournament.getStartTime(), tournament);
+        List<PlannedGame> plan = latestEnd == null
+                ? planner.plan(RoundRobinScheduler.generateSortedFixtures(league.getTeams()))
+                : planUntil(latestEnd, planner, league.getTeams());
 
-        int maxGames = latestEnd == null
-                ? Integer.MAX_VALUE
-                : countGamesUntil(latestEnd, pitchNextAvailableTimes.values(), gameDuration, breakTimeSeconds);
-        List<RoundRobinScheduler.GamePair> fixtures = FairFixtureSelector.select(league.getTeams(), maxGames);
-
+        Map<UUID, League> leagueByTeam = new HashMap<>();
         Map<UUID, Integer> gamesPerTeam = new HashMap<>();
-        league.getTeams().forEach(team -> gamesPerTeam.put(team.getId(), 0));
-        LocalDateTime firstStart = null;
-        LocalDateTime lastEnd = null;
-
-        int nextNumber = getNextGameNumber();
-        for (RoundRobinScheduler.GamePair pairing : fixtures) {
-
-            Pitch bestPitch = findBestAvailablePitch(pitchNextAvailableTimes);
-            LocalDateTime startTime = pitchNextAvailableTimes.get(bestPitch);
-            LocalDateTime endTime = startTime.plus(gameDuration);
-
-            ScheduleItem gameItem = scheduledItemRepository.save(ScheduleItem.builder()
-                    .ageGroup(ageGroup)
-                    .itemType(ScheduledItemType.GAME)
-                    .startTime(startTime)
-                    .endTime(endTime)
-                    .scheduledPitch(bestPitch)
-                    .status(GameStatus.SCHEDULED)
-                    .league(league)
-                    .build());
-
-            scheduledGameRepository.save(ScheduledGame.builder()
-                    .teamA(pairing.teamA())
-                    .teamB(pairing.teamB())
-                    .gameNumber(nextNumber++)
-                    .scheduleItem(gameItem)
-                    .build());
-
-            pitchNextAvailableTimes.put(bestPitch, endTime.plusSeconds(breakTimeSeconds));
-            gamesPerTeam.merge(pairing.teamA().getId(), 1, Integer::sum);
-            gamesPerTeam.merge(pairing.teamB().getId(), 1, Integer::sum);
-            if (firstStart == null || startTime.isBefore(firstStart)) firstStart = startTime;
-            if (lastEnd == null || endTime.isAfter(lastEnd)) lastEnd = endTime;
+        league.getTeams().forEach(team -> {
+            leagueByTeam.put(team.getId(), league);
+            gamesPerTeam.put(team.getId(), 0);
+        });
+        save(plan, leagueByTeam);
+        for (PlannedGame planned : plan) {
+            gamesPerTeam.merge(planned.pair().teamA().getId(), 1, Integer::sum);
+            gamesPerTeam.merge(planned.pair().teamB().getId(), 1, Integer::sum);
         }
 
         IntSummaryStatistics perTeam = gamesPerTeam.values().stream().mapToInt(Integer::intValue).summaryStatistics();
-        return new PlannedAgeGroupDTO(ageGroup.getName(), fixtures.size(),
+        return new PlannedAgeGroupDTO(league.getAgeGroup().getName(), plan.size(),
                 gamesPerTeam.isEmpty() ? 0 : perTeam.getMin(), gamesPerTeam.isEmpty() ? 0 : perTeam.getMax(),
-                firstStart, lastEnd);
+                plan.stream().map(PlannedGame::start).min(Comparator.naturalOrder()).orElse(null),
+                plan.stream().map(PlannedGame::end).max(Comparator.naturalOrder()).orElse(null));
     }
 
-    private int countGamesUntil(LocalDateTime latestEnd, Collection<LocalDateTime> pitchStartTimes, Duration gameDuration, int breakTimeSeconds) {
-        long slot = gameDuration.getSeconds() + breakTimeSeconds;
-        long games = 0;
-        for (LocalDateTime start : pitchStartTimes) {
-            // Nach dem letzten Spiel ist keine Pause mehr nötig
-            long available = Duration.between(start, latestEnd).getSeconds() + breakTimeSeconds;
-            games += Math.max(0, available / slot);
+    /**
+     * Größter fairer Plan, der bis zur Endzeit fertig ist. Weil keine Mannschaft gleichzeitig zweimal spielt,
+     * können Felder frei bleiben und weniger Spiele möglich sein, als es freie Plätze gibt.
+     */
+    private static List<PlannedGame> planUntil(LocalDateTime latestEnd, SlotPlanner planner, List<Team> teams) {
+        int limit = planner.countGamesUntil(latestEnd);
+        while (limit > 0) {
+            List<PlannedGame> plan = planner.plan(FairFixtureSelector.select(teams, limit));
+            if (plan.stream().noneMatch(game -> game.end().isAfter(latestEnd))) {
+                return plan;
+            }
+            limit = Math.min(limit, plan.size()) - 1;
         }
-        return (int) games;
+        return List.of();
     }
 
     /**
@@ -310,38 +215,8 @@ public class GamePlanGeneratorService {
 
         List<TeamStatsDTO> statsList = getTeamStatisticsForLeague(league);
 
-        Comparator<TeamStatsDTO> rankingComparator = (t1, t2) -> {
-            // Durchschnittspunkte
-            double avgPoints1 = t1.gamesPlayed() > 0 ? (double) t1.pointsScored() / t1.gamesPlayed() : 0.0;
-            double avgPoints2 = t2.gamesPlayed() > 0 ? (double) t2.pointsScored() / t2.gamesPlayed() : 0.0;
-            int avgPointsComp = Double.compare(avgPoints2, avgPoints1);
-            if (avgPointsComp != 0) return avgPointsComp;
-
-            // Durchschnittliche Tordifferenz
-            double avgDiff1 = t1.gamesPlayed() > 0 ? (double) (t1.goalsScored() - t1.goalsAgainst()) / t1.gamesPlayed() : 0.0;
-            double avgDiff2 = t2.gamesPlayed() > 0 ? (double) (t2.goalsScored() - t2.goalsAgainst()) / t2.gamesPlayed() : 0.0;
-            int avgGoalDiffComp = Double.compare(avgDiff2, avgDiff1);
-            if (avgGoalDiffComp != 0) return avgGoalDiffComp;
-
-            // Gesamtpunkte
-            int pointsComp = Integer.compare(t2.pointsScored(), t1.pointsScored());
-            if (pointsComp != 0) return pointsComp;
-
-            // Tordifferenz
-            int diff1 = t1.goalsScored() - t1.goalsAgainst();
-            int diff2 = t2.goalsScored() - t2.goalsAgainst();
-            int diffComp = Integer.compare(diff2, diff1);
-            if (diffComp != 0) return diffComp;
-
-            // Erzielte Tore
-            int diffGoalsScored = Integer.compare(t2.goalsScored(), t1.goalsScored());
-            if (diffGoalsScored != 0) return diffGoalsScored;
-
-            // Wenn alles gleich ist, hash vergleichen (stabiler Sortieralgorithmus)
-            return Integer.compare(t1.hashCode(), t2.hashCode());
-        };
-
-        statsList.sort(rankingComparator);
+        statsList.sort(TeamRanking.of(TeamStatsDTO::gamesPlayed, TeamStatsDTO::pointsScored,
+                TeamStatsDTO::goalsScored, TeamStatsDTO::goalsAgainst, stats -> stats.team().getName()));
         return statsList.stream()
                 .map(TeamStatsDTO::team)
                 .collect(Collectors.toList());
@@ -411,6 +286,9 @@ public class GamePlanGeneratorService {
     }
 
     private void startFinalStage(Map<UUID, Integer> maxTeamsPerAgeGroup, String roundName, LocalDateTime startTime) {
+        if (scheduledItemRepository.findAll().stream().anyMatch(item -> item.getStatus() == GameStatus.IN_PROGRESS)) {
+            throw new IllegalStateException("Es laufen noch Spiele. Bitte zuerst beenden oder zurücksetzen.");
+        }
         List<League> qualificationLeagues = leagueRepository.findAll();
         validateLeagueSizes(qualificationLeagues, maxTeamsPerAgeGroup);
 
@@ -423,7 +301,7 @@ public class GamePlanGeneratorService {
             if (league.getTeams().isEmpty()) continue;
             AgeGroup ageGroup = league.getAgeGroup();
             List<League> equalLeagues = createEqualLeagues(ageGroup, maxTeamsPerAgeGroup.get(ageGroup.getId()), tournament, finalPhase, rankTeamsByPerformance(league));
-            generateScheduleForMultipleLeague(equalLeagues, tournament, roundStart);
+            generateScheduleForLeagues(equalLeagues, tournament, roundStart);
         }
     }
 
@@ -434,7 +312,14 @@ public class GamePlanGeneratorService {
                 .map(ScheduleItem::getEndTime)
                 .max(Comparator.naturalOrder())
                 .map(end -> end.plusSeconds(tournament.getBreakTimeInSeconds()))
+                .map(GamePlanGeneratorService::roundUpToMinute)
                 .orElse(tournament.getStartTime());
+    }
+
+    /** Das tatsächliche Ende eines Spiels hat Sekunden, der Plan soll zu vollen Minuten beginnen. */
+    private static LocalDateTime roundUpToMinute(LocalDateTime time) {
+        LocalDateTime minute = time.truncatedTo(ChronoUnit.MINUTES);
+        return minute.equals(time) ? time : minute.plusMinutes(1);
     }
 
     private void validateLeagueSizes(List<League> leagues, Map<UUID, Integer> maxTeamsPerAgeGroup) {
@@ -493,7 +378,10 @@ public class GamePlanGeneratorService {
                 .scheduleItem(scheduleItem)
                 .build();
 
-        return scheduledGameRepository.save(scheduledGame);
+        scheduledGame = scheduledGameRepository.save(scheduledGame);
+        conflictChecker.rejectStartInThePast(List.of(scheduleItem));
+        conflictChecker.rejectConflicts(List.of(scheduleItem));
+        return scheduledGame;
     }
 
 

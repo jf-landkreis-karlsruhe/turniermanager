@@ -10,5 +10,14 @@ public enum GameStatus {
     /** Das Spiel wurde abgesagt oder verschoben. */
     CANCELED,
     /** Das Spiel wurde beendet und mit den Spielstatistiken versehen **/
-    COMPLETED_AND_STATED
+    COMPLETED_AND_STATED;
+
+    /** Steht noch im Plan: geplant oder gerade am Laufen. */
+    public boolean isOpen() {
+        return this == SCHEDULED || this == IN_PROGRESS;
+    }
+
+    public boolean isPlayed() {
+        return this == COMPLETED || this == COMPLETED_AND_STATED;
+    }
 }

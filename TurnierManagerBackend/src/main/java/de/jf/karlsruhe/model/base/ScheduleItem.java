@@ -44,6 +44,11 @@ public class ScheduleItem {
     @JoinColumn(name = "league_id")
     private League league;
 
+    /** Ob sich der Eintrag mit dem Zeitraum überschneidet. Direkt anschließende Zeiten überschneiden sich nicht. */
+    public boolean overlaps(LocalDateTime from, LocalDateTime to) {
+        return startTime.isBefore(to) && from.isBefore(endTime);
+    }
+
     public void shiftTime(long minutes) {
         if (this.startTime != null) {
             this.startTime = this.startTime.plusMinutes(minutes);

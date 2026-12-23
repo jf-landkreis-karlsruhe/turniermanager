@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -22,12 +21,11 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ScheduleEditService {
 
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
-
     private final ScheduledItemRepository itemRepository;
     private final ScheduledGameRepository gameRepository;
     private final ScheduledBreakRepository breakRepository;
     private final PitchRepository pitchRepository;
+    private final ScheduleConflictChecker conflictChecker;
 
     @Transactional(readOnly = true)
     public List<ScheduleEntryDTO> getSchedule() {
@@ -67,38 +65,56 @@ public class ScheduleEditService {
         item.setStartTime(startTime);
         item.setEndTime(startTime.plus(duration));
         item.setScheduledPitch(pitch);
-        rejectConflicts(List.of(item));
+        conflictChecker.rejectStartInThePast(List.of(item));
+        conflictChecker.rejectConflicts(List.of(item));
     }
 
-    /** Tauscht Uhrzeit und Spielfeld zweier Einträge. */
+    /** Tauscht Uhrzeit und Spielfeld zweier Einträge. Jeder behält seine Dauer. */
     @Transactional
     public void swap(UUID idA, UUID idB) {
         ScheduleItem a = findOpen(idA);
         ScheduleItem b = findOpen(idB);
+        Duration durationA = Duration.between(a.getStartTime(), a.getEndTime());
+        Duration durationB = Duration.between(b.getStartTime(), b.getEndTime());
         LocalDateTime start = a.getStartTime();
-        LocalDateTime end = a.getEndTime();
         Pitch pitch = a.getScheduledPitch();
         a.setStartTime(b.getStartTime());
-        a.setEndTime(b.getEndTime());
+        a.setEndTime(b.getStartTime().plus(durationA));
         a.setScheduledPitch(b.getScheduledPitch());
         b.setStartTime(start);
-        b.setEndTime(end);
+        b.setEndTime(start.plus(durationB));
         b.setScheduledPitch(pitch);
-        rejectConflicts(List.of(a, b));
+        conflictChecker.rejectConflicts(List.of(a, b));
     }
 
     /** @return Anzahl der verschobenen Spiele und Pausen */
     @Transactional
     public int shift(LocalDateTime from, long minutes, UUID ageGroupId) {
-        List<ScheduleItem> items = findOpenFrom(from, ageGroupId);
+        return shift(findOpenFrom(from, ageGroupId), minutes);
+    }
+
+    /** Verschiebt alles, was vor einem Zeitpunkt beginnt und noch nicht gespielt ist. */
+    @Transactional
+    public int shiftBefore(LocalDateTime threshold, long minutes, UUID ageGroupId) {
+        return shift(itemRepository.findByStartTimeIsBefore(threshold).stream()
+                .filter(item -> isEditable(item, ageGroupId)).toList(), minutes);
+    }
+
+    private int shift(List<ScheduleItem> items, long minutes) {
         items.forEach(item -> item.shiftTime(minutes));
-        rejectConflicts(items);
+        if (minutes < 0) {
+            conflictChecker.rejectStartInThePast(items);
+        }
+        conflictChecker.rejectConflictsWithOthers(items);
         return items.size();
     }
 
     private ScheduleItem findOpen(UUID id) {
         ScheduleItem item = itemRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Der Eintrag ist nicht mehr im Spielplan."));
+        if (item.getStatus() == GameStatus.IN_PROGRESS) {
+            throw new IllegalStateException("Der Eintrag läuft gerade und kann erst nach dem Beenden geändert werden.");
+        }
         if (item.getStatus() != GameStatus.SCHEDULED) {
             throw new IllegalStateException("Gespielte Spiele und vergangene Pausen können nicht mehr geändert werden.");
         }
@@ -110,54 +126,19 @@ public class ScheduleEditService {
             throw new IllegalArgumentException("Es muss eine Uhrzeit angegeben sein.");
         }
         return itemRepository.findItemsStartingAtOrAfter(from).stream()
-                .filter(item -> item.getStatus() == GameStatus.SCHEDULED)
-                .filter(item -> ageGroupId == null || item.getAgeGroup().getId().equals(ageGroupId))
+                .filter(item -> isEditable(item, ageGroupId))
                 .toList();
+    }
+
+    private static boolean isEditable(ScheduleItem item, UUID ageGroupId) {
+        return item.getStatus() == GameStatus.SCHEDULED
+                && (ageGroupId == null || item.getAgeGroup().getId().equals(ageGroupId));
     }
 
     private void deleteItems(List<ScheduleItem> items) {
         breakRepository.deleteAllByScheduleItemIn(items);
         gameRepository.deleteAllByScheduleItemIn(items);
         itemRepository.deleteAll(items);
-    }
-
-    /** Wirft bei einer Überschneidung. Die Transaktion wird dadurch zurückgerollt. */
-    private void rejectConflicts(List<ScheduleItem> changed) {
-        Map<UUID, ScheduledGame> games = gamesByItem();
-        List<ScheduleItem> open = itemRepository.findAll().stream()
-                .filter(item -> item.getStatus() == GameStatus.SCHEDULED).toList();
-        for (ScheduleItem item : changed) {
-            for (ScheduleItem other : open) {
-                if (item.getId().equals(other.getId()) || !overlaps(item, other)) continue;
-                if (item.getScheduledPitch().getId().equals(other.getScheduledPitch().getId())) {
-                    throw new IllegalStateException(other.getScheduledPitch().getName() + " ist um "
-                            + other.getStartTime().format(TIME) + " Uhr schon belegt ("
-                            + describe(games.get(other.getId())) + ").");
-                }
-                Team shared = sharedTeam(games.get(item.getId()), games.get(other.getId()));
-                if (shared != null) {
-                    throw new IllegalStateException(shared.getName() + " spielt um "
-                            + other.getStartTime().format(TIME) + " Uhr schon auf "
-                            + other.getScheduledPitch().getName() + ".");
-                }
-            }
-        }
-    }
-
-    private static boolean overlaps(ScheduleItem a, ScheduleItem b) {
-        return a.getStartTime().isBefore(b.getEndTime()) && b.getStartTime().isBefore(a.getEndTime());
-    }
-
-    private static String describe(ScheduledGame game) {
-        return game == null ? "Pause" : "Spiel " + game.getGameNumber();
-    }
-
-    private static Team sharedTeam(ScheduledGame a, ScheduledGame b) {
-        if (a == null || b == null) return null;
-        for (Team team : List.of(a.getTeamA(), a.getTeamB())) {
-            if (team.getId().equals(b.getTeamA().getId()) || team.getId().equals(b.getTeamB().getId())) return team;
-        }
-        return null;
     }
 
     private Map<UUID, ScheduledGame> gamesByItem() {

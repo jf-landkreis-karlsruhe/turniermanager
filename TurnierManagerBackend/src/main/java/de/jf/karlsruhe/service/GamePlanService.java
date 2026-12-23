@@ -4,7 +4,6 @@ import de.jf.karlsruhe.model.base.*;
 import de.jf.karlsruhe.model.dto.GamePlanDTO;
 import de.jf.karlsruhe.model.dto.GamePlanEntryDTO;
 import de.jf.karlsruhe.model.dto.LeagueScheduleDTO;
-import de.jf.karlsruhe.model.enums.GameStatus;
 import de.jf.karlsruhe.model.enums.ScheduledItemType;
 import de.jf.karlsruhe.model.repos.*;
 import lombok.RequiredArgsConstructor;
@@ -44,24 +43,10 @@ public class GamePlanService {
             throw new IllegalArgumentException("Keine Ligen für diese Altersgruppe in der aktuellen Runde gefunden.");
         }
 
-//        List<ScheduleItem> allScheduleItems = scheduledItemRepository
-//                .findByAgeGroupAndStartTimeIsAfterOrderByStartTimeAsc(
-//                        ageGroup,
-//                        LocalDateTime.now().minusHours(1)
-//                )
-//                .stream()
-//                .filter(item -> {
-//                    return item.getStatus().equals(GameStatus.SCHEDULED);}
-//                )
-//        .toList();
-
         List<ScheduleItem> allScheduleItems = scheduledItemRepository.findByAgeGroupOrderByStartTimeAsc(ageGroup)
                 .stream()
-                .filter(item -> {
-                            return item.getStatus().equals(GameStatus.SCHEDULED);
-                        }
-
-                ).toList();
+                .filter(item -> item.getStatus().isOpen())
+                .toList();
 
 
         Map<ScheduleItem, ScheduledGame> gameMap = getGameMap(allScheduleItems);
@@ -79,7 +64,7 @@ public class GamePlanService {
         List<ScheduledGame> games = scheduledGameRepository.findByScheduleItemIn(gameItems);
 
         return games.stream()
-                .filter(game -> game.getScheduleItem().getStatus() == GameStatus.SCHEDULED)
+                .filter(game -> game.getScheduleItem().getStatus().isOpen())
                 .collect(Collectors.toMap(
                         ScheduledGame::getScheduleItem,
                         game -> game

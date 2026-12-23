@@ -18,9 +18,6 @@ public interface ScheduledItemRepository extends JpaRepository<ScheduleItem, UUI
     Optional<LocalDateTime> findLatestEndTimeByAgeGroup(AgeGroup ageGroup);
 
 
-    @Query("SELECT MAX(si.endTime) FROM ScheduleItem si WHERE si.scheduledPitch.id = :pitchId")
-    Optional<LocalDateTime> findLatestEndTimeByPitchId(UUID pitchId);
-
     List<ScheduleItem> findByAgeGroup(AgeGroup ageGroup);
 
     List<ScheduleItem> findByScheduledPitchAndStartTimeIsAfterOrderByStartTimeAsc(Pitch pitch, LocalDateTime minus);
@@ -32,19 +29,11 @@ public interface ScheduledItemRepository extends JpaRepository<ScheduleItem, UUI
 
     List<ScheduleItem> findByScheduledPitchAndEndTimeIsAfterOrderByStartTimeAsc(Pitch pitch, LocalDateTime start);
 
-    List<ScheduleItem> findByAgeGroupAndStartTimeIsAfter(AgeGroup ageGroup, LocalDateTime localDateTime);
-
-    List<ScheduleItem> findByAgeGroupAndStartTimeIsBefore(AgeGroup ageGroup, LocalDateTime threshold);
-
     List<ScheduleItem> findByStartTimeIsAfter(LocalDateTime localDateTime);
 
     List<ScheduleItem> findByStartTimeIsBefore(LocalDateTime threshold);
 
     List<ScheduleItem> findByAgeGroupOrderByStartTimeAsc(AgeGroup ageGroup);
-
-    Optional<ScheduleItem> findFirstByScheduledPitchAndStartTimeBeforeAndEndTimeAfter(Pitch pitch, LocalDateTime start, LocalDateTime end);
-
-    Optional<ScheduleItem> findFirstByEndTimeIsAfterOrderByStartTimeAsc(LocalDateTime threshold);
 
 }
 

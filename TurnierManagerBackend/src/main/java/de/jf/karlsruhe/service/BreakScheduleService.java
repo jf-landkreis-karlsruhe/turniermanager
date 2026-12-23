@@ -24,6 +24,7 @@ public class BreakScheduleService {
     private final ScheduledBreakRepository scheduledBreakRepository;
     private final PitchRepository pitchRepository;
     private final TournamentRepository tournamentRepository;
+    private final ScheduleConflictChecker conflictChecker;
 
     @Transactional
     public List<ScheduledBreak> setBreakForAgeGroup(BreakSingleCreationDTO dto) {
@@ -39,15 +40,17 @@ public class BreakScheduleService {
     }
 
     private List<ScheduledBreak> executeBreakCreation(List<AgeGroup> groups, LocalDateTime desiredStart, int count, String msg) {
+        if (count < 1) {
+            throw new IllegalArgumentException("Es muss mindestens eine Pause angelegt werden.");
+        }
         Tournament t = tournamentRepository.findAll().getFirst();
-        List<Pitch> allTournamentPitches = pitchRepository.findAll();
+        Duration length = Duration.ofSeconds(count * (long) (t.getPlayTimeInSeconds() + t.getBreakTimeInSeconds()));
 
         // 1. Den exakten Slot finden (Sync über alle Plätze + Raster-Einrastung)
-        LocalDateTime actualStart = calculateActualStart(allTournamentPitches, desiredStart, t);
+        LocalDateTime actualStart = calculateActualStart(desiredStart, length);
 
-        // 2. Globaler Shift: Platz schaffen für alle zukünftigen Spiele im Turnier
-        long slotDuration = t.getPlayTimeInSeconds() + t.getBreakTimeInSeconds();
-        shiftFutureItems(actualStart, count * slotDuration, groups);
+        // 2. Platz schaffen in den betroffenen Gruppen und auf ihren Plätzen
+        shiftFutureItems(actualStart, length, groups);
 
         // 3. Pausen-Entitäten für die betroffenen Gruppen anlegen
         List<ScheduledBreak> createdBreaks = new ArrayList<>();
@@ -55,38 +58,48 @@ public class BreakScheduleService {
             List<Pitch> groupPitches = pitchRepository.findByAgeGroup(group);
             createdBreaks.addAll(createBreakItems(groupPitches, actualStart, count, msg, group, t));
         }
+        conflictChecker.rejectConflicts(createdBreaks.stream().map(ScheduledBreak::getScheduleItem).toList());
         return createdBreaks;
     }
 
-    private LocalDateTime calculateActualStart(List<Pitch> pitches, LocalDateTime desiredStart, Tournament t) {
-        LocalDateTime latestEnd = desiredStart;
+    /**
+     * Frühester Beginn ab der gewünschten Zeit, zu dem auf keinem Platz gespielt wird. Folgt innerhalb der
+     * Pausenlänge das nächste Zeitfenster, beginnt die Pause genau dort und bleibt damit im gemeinsamen Raster.
+     */
+    private LocalDateTime calculateActualStart(LocalDateTime desiredStart, Duration length) {
+        LocalDateTime start = conflictChecker.latestPlayedEnd()
+                .filter(playedUntil -> playedUntil.isAfter(desiredStart)).orElse(desiredStart);
+        List<ScheduleItem> openByStart = scheduledItemRepository.findAll().stream()
+                .filter(item -> item.getStatus().isOpen())
+                .sorted(Comparator.comparing(ScheduleItem::getStartTime)).toList();
 
-        // 1. Sync-Punkt: Wir nutzen eine normale Schleife, um latestEnd zu aktualisieren
-        for (Pitch p : pitches) {
-            Optional<ScheduleItem> runningGame = scheduledItemRepository
-                    .findFirstByScheduledPitchAndStartTimeBeforeAndEndTimeAfter(p, latestEnd, latestEnd);
-
-            if (runningGame.isPresent()) {
-                LocalDateTime gameEnd = runningGame.get().getEndTime();
-                if (gameEnd.isAfter(latestEnd)) {
-                    latestEnd = gameEnd;
-                }
+        for (ScheduleItem item : openByStart) {
+            if (item.getStartTime().isBefore(start) && item.getEndTime().isAfter(start)) {
+                start = item.getEndTime();
             }
         }
-
-        // 2. Raster-Einrasten: Den nächsten Slot-Start finden
-        return scheduledItemRepository.findFirstByEndTimeIsAfterOrderByStartTimeAsc(latestEnd)
-                .map(ScheduleItem::getStartTime)
-                .orElse(latestEnd);
+        LocalDateTime earliest = start;
+        return openByStart.stream().map(ScheduleItem::getStartTime)
+                .filter(next -> !next.isBefore(earliest) && next.isBefore(earliest.plus(length)))
+                .findFirst().orElse(earliest);
     }
 
-    private void shiftFutureItems(LocalDateTime startTime, long seconds, List<AgeGroup> groups) {
-        List<ScheduleItem> items = scheduledItemRepository.findByStartTimeIsAfter(startTime.minusSeconds(1)).stream().filter(item -> groups.contains(item.getAgeGroup())).collect(Collectors.toList());
-        items.forEach(item -> {
-            item.setStartTime(item.getStartTime().plusSeconds(seconds));
-            item.setEndTime(item.getEndTime().plusSeconds(seconds));
+    private void shiftFutureItems(LocalDateTime start, Duration length, List<AgeGroup> groups) {
+        // Auf den Plätzen der Gruppen können auch Spiele stehen, die von anderen Gruppen dorthin verschoben wurden
+        Set<UUID> affectedPitches = groups.stream().flatMap(group -> pitchRepository.findByAgeGroup(group).stream())
+                .map(Pitch::getId).collect(Collectors.toSet());
+        List<ScheduleItem> affected = scheduledItemRepository.findItemsStartingAtOrAfter(start).stream()
+                .filter(item -> item.getStatus() == GameStatus.SCHEDULED)
+                .filter(item -> groups.contains(item.getAgeGroup()) || affectedPitches.contains(item.getScheduledPitch().getId()))
+                .toList();
+        // Die Pause passt in eine Lücke im Plan
+        if (affected.stream().noneMatch(item -> item.getStartTime().isBefore(start.plus(length)))) return;
+
+        affected.forEach(item -> {
+            item.setStartTime(item.getStartTime().plus(length));
+            item.setEndTime(item.getEndTime().plus(length));
         });
-        scheduledItemRepository.saveAll(items);
+        conflictChecker.rejectConflictsWithOthers(affected);
     }
 
     private List<ScheduledBreak> createBreakItems(List<Pitch> pitches, LocalDateTime start, int count, String msg, AgeGroup group, Tournament t) {

@@ -5,6 +5,7 @@ import de.jf.karlsruhe.model.dto.*;
 import de.jf.karlsruhe.model.enums.GameStatus;
 import de.jf.karlsruhe.model.enums.RoundType;
 import de.jf.karlsruhe.model.repos.*;
+import de.jf.karlsruhe.util.TeamRanking;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,28 +88,16 @@ public class RoundStatsService {
 
         List<ScheduledGame> leagueGames = scheduledGameRepository.findFinishedGamesByLeague(league.getId(), GameStatus.COMPLETED_AND_STATED);
 
+        // Nur in der Qualifikation können die Mannschaften unterschiedlich viele Spiele haben. In der Hauptrunde
+        // zählt die Summe, mit einem Spiel als Teiler entspricht der Durchschnitt genau ihr.
+        Comparator<TeamScoreStatsDTO> ranking = TeamRanking.of(
+                stats -> roundType == RoundType.QUALIFICATION ? stats.victories() + stats.draws() + stats.defeats() : 1,
+                TeamScoreStatsDTO::totalPoints, TeamScoreStatsDTO::ownScoredGoals, TeamScoreStatsDTO::enemyScoredGoals,
+                TeamScoreStatsDTO::teamName);
+
         List<TeamScoreStatsDTO> teamStats = teams.stream()
                 .map(team -> computeTeamStats(team, leagueGames, roundType))
-                .sorted((t1, t2) -> {
-                    if (t1.avgGoalDiffScore().isPresent() && t2.avgGoalDiffScore().isPresent() && t2.avgPoints().isPresent() && t1.avgPoints().isPresent()) {
-                        int avgPointsComp = Double.compare(t2.avgPoints().get(), t1.avgPoints().get());
-                        if (avgPointsComp != 0) return avgPointsComp;
-                        int avgGoalDiffComp = Double.compare(t2.avgGoalDiffScore().get(), t1.avgGoalDiffScore().get());
-                        if (avgGoalDiffComp != 0) return avgGoalDiffComp;
-                    }
-
-                    int pointsComp = Integer.compare(t2.totalPoints(), t1.totalPoints());
-                    if (pointsComp != 0) return pointsComp;
-
-                    int diffComp = Integer.compare(t2.goalPointsDifference(), t1.goalPointsDifference());
-                    if (diffComp != 0) return diffComp;
-
-                    int diffGoalsScored = Integer.compare(t2.ownScoredGoals(), t1.ownScoredGoals());
-                    if (diffGoalsScored != 0) return diffGoalsScored;
-
-                    // Wenn alles gleich ist, hash vergleichen (stabiler Sortieralgorithmus)
-                    return Integer.compare(t1.hashCode(), t2.hashCode());
-                })
+                .sorted(ranking)
                 .collect(Collectors.toList());
 
         return new LeagueTableDTO(league.getId(), league.getName(), league.getAgeGroup(), teamStats);

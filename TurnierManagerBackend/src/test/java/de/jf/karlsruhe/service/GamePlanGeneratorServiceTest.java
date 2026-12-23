@@ -1,6 +1,7 @@
 package de.jf.karlsruhe.service;
 
 import de.jf.karlsruhe.IntegrationTest;
+import de.jf.karlsruhe.PlanAssertions;
 import de.jf.karlsruhe.model.base.*;
 import de.jf.karlsruhe.model.dto.PlannedAgeGroupDTO;
 import de.jf.karlsruhe.model.dto.TeamScoreStatsDTO;
@@ -9,6 +10,8 @@ import de.jf.karlsruhe.model.enums.GameStatus;
 import de.jf.karlsruhe.model.enums.RoundType;
 import de.jf.karlsruhe.model.enums.ScheduledItemType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
@@ -209,6 +212,41 @@ class GamePlanGeneratorServiceTest extends IntegrationTest {
                 generator.rankTeamsByPerformance(leagues.findAll().getFirst()).stream().map(Team::getName).toList());
 
         assertThat(seeding).isEqualTo(table);
+    }
+
+    @Test
+    void seedingMatchesTheTableWhenSomeTeamsHaveNotPlayedYet() {
+        createTournament();
+        createAgeGroup("U13", 9, 2);
+        generator.startQualification(StartQualificationDTO.fullRoundRobin());
+        // Nur ein Teil ist gespielt: manche Mannschaften haben mehrere Spiele, manche keines
+        List<ScheduledGame> played = allGames().stream()
+                .filter(g -> !g.getTeamA().getName().endsWith("9") && !g.getTeamB().getName().endsWith("9")).limit(7).toList();
+        for (int i = 0; i < played.size(); i++) {
+            scoreService.updateGameScoreByUuid(played.get(i).getId(), i % 3, 1);
+        }
+
+        List<String> table = statsService.getStatsForTournament().leagueTables().getFirst().teams().stream()
+                .map(TeamScoreStatsDTO::teamName).toList();
+        List<String> seeding = tx.execute(s ->
+                generator.rankTeamsByPerformance(leagues.findAll().getFirst()).stream().map(Team::getName).toList());
+
+        assertThat(seeding).isEqualTo(table);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"5,3", "4,4", "14,3", "22,4", "7,5"})
+    void qualificationWithEndTimeNeverPlansATeamTwiceAtTheSameTime(int teamCount, int pitchCount) {
+        createTournament();
+        createAgeGroup("U13", teamCount, pitchCount);
+        LocalDateTime end = START.plusHours(2);
+
+        PlannedAgeGroupDTO plan = generator.startQualification(new StartQualificationDTO(end, null, null)).getFirst();
+
+        PlanAssertions.assertPlayable(items.findAll(), games.findAll());
+        assertThat(plan.lastEnd()).isBeforeOrEqualTo(end);
+        assertThat(plan.minGamesPerTeam()).isPositive();
+        assertThat(plan.maxGamesPerTeam() - plan.minGamesPerTeam()).isLessThanOrEqualTo(1);
     }
 
     private List<LocalDateTime> scheduledStarts(AgeGroup group) {

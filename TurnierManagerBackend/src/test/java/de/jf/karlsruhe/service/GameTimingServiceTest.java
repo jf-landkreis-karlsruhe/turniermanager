@@ -10,8 +10,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GameTimingServiceTest extends IntegrationTest {
 
@@ -48,20 +50,10 @@ class GameTimingServiceTest extends IntegrationTest {
     void finishingAnUnknownSlotChangesNothing() {
         List<LocalDateTime> before = starts();
 
-        timing.finishAllItemsAtTime(START.minusHours(1), START);
+        assertThatThrownBy(() -> timing.finishAllItemsAtTime(START.minusHours(1), START))
+                .isInstanceOf(NoSuchElementException.class);
 
         assertThat(starts()).isEqualTo(before);
-    }
-
-    @Test
-    void swapExchangesTimeAndPitch() {
-        ScheduleItem a = allGames().get(0).getScheduleItem();
-        ScheduleItem b = allGames().get(3).getScheduleItem();
-
-        timing.swapTimes(a.getId(), b.getId());
-
-        assertThat(items.findById(a.getId()).orElseThrow().getStartTime()).isEqualTo(b.getStartTime());
-        assertThat(items.findById(b.getId()).orElseThrow().getStartTime()).isEqualTo(a.getStartTime());
     }
 
     private List<LocalDateTime> starts() {
