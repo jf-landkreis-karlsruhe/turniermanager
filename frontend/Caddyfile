@@ -1,5 +1,19 @@
 :80 {
-    root * /srv
-    try_files {path} /index.html
-    file_server
+    # Admin-Oberfläche unter derselben Adresse, eingebettet über "Turnier einrichten"
+    redir /verwaltung /verwaltung/
+    handle_path /verwaltung/* {
+        reverse_proxy {$ADMIN_UPSTREAM:admin-frontend:80}
+    }
+
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+
+    handle_errors {
+        @admin path /verwaltung/*
+        header @admin Content-Type "text/html; charset=utf-8"
+        respond @admin "<p style='font-family:sans-serif;padding:2rem'>Die Admin-Oberfläche ist nicht erreichbar. Läuft der Container admin-frontend?</p>"
+    }
 }

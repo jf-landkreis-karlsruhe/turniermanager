@@ -8,6 +8,7 @@ import 'package:tournament_manager/src/views/age_group_view.dart';
 import 'package:tournament_manager/src/views/referee_view.dart';
 import 'package:tournament_manager/src/views/results_view.dart';
 import 'package:tournament_manager/src/views/schedule_view.dart';
+import 'package:tournament_manager/src/views/setup_view.dart';
 import 'package:watch_it/watch_it.dart';
 import 'link_overview.dart';
 
@@ -97,6 +98,10 @@ class MainWidget extends StatelessWidget {
 
               return const AdminView();
             },
+          ),
+          GoRoute(
+            path: SetupView.routeName,
+            builder: (context, state) => const SetupView(),
           ),
         ],
       ),

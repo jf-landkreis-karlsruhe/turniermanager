@@ -32,6 +32,15 @@ docker compose -f deploy/docker-compose.yml start turnier-backend
 
 ---
 
+## Admin-Oberfläche
+
+Die Seiten aus `admin/` sind im Turniermanager unter „Turnier einrichten“ eingebettet. Der Webserver des
+Frontends leitet dafür `/verwaltung/` an den Container `admin-frontend` weiter. Heißt er anders, lässt sich das
+mit `ADMIN_UPSTREAM` (zum Beispiel `mein-admin:80`) am Frontend-Container einstellen. Direkt über Port 8082
+bleibt die Oberfläche ebenfalls erreichbar.
+
+---
+
 ## Website-Export (Live-Ticker)
 
 Das Backend schreibt die Turnierdaten alle 30 Sekunden als JSON-Dateien auf den Webserver, wo der

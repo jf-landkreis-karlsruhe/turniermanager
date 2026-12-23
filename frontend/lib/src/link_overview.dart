@@ -8,6 +8,7 @@ import 'package:tournament_manager/src/views/age_group_view.dart';
 import 'package:tournament_manager/src/views/referee_view.dart';
 import 'package:tournament_manager/src/views/results_view.dart';
 import 'package:tournament_manager/src/views/schedule_view.dart';
+import 'package:tournament_manager/src/views/setup_view.dart';
 import 'package:watch_it/watch_it.dart';
 
 class LinkOverview extends StatelessWidget {
@@ -92,6 +93,14 @@ class LinkContentView extends StatelessWidget with WatchItMixin {
                     },
                   ),
                 ),
+                Expanded(
+                  child: LinkView(
+                    header: 'Turnier einrichten',
+                    onPressed: () {
+                      context.go(".${Uri(path: SetupView.routeName)}");
+                    },
+                  ),
+                ),
               ],
             ),
           ),
@@ -130,29 +139,32 @@ class LinkView extends StatelessWidget {
                   style: const ButtonStyle(
                       backgroundColor: WidgetStatePropertyAll(Colors.blue)),
                   onPressed: onPressed,
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.double_arrow,
-                        color: Colors.white,
-                        size: 100,
-                      ),
-                      SizedBox(width: 5),
-                      Text(
-                        'Link folgen',
-                        style: TextStyle(
-                          fontSize: 44,
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.double_arrow,
                           color: Colors.white,
+                          size: 100,
                         ),
-                      ),
-                      SizedBox(width: 5),
-                      Icon(
-                        Icons.double_arrow,
-                        color: Colors.white,
-                        size: 100,
-                      ),
-                    ],
+                        SizedBox(width: 5),
+                        Text(
+                          'Link folgen',
+                          style: TextStyle(
+                            fontSize: 44,
+                            color: Colors.white,
+                          ),
+                        ),
+                        SizedBox(width: 5),
+                        Icon(
+                          Icons.double_arrow,
+                          color: Colors.white,
+                          size: 100,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
