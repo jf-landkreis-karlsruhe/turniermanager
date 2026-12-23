@@ -2,8 +2,8 @@ FROM curlimages/curl:latest
 
 USER root
 
-COPY seed-data.sh /seed-data.sh
+COPY seed-data.sh seed-gross.sh /
 
-RUN chmod +x /seed-data.sh
+RUN chmod +x /seed-data.sh /seed-gross.sh
 
 ENTRYPOINT ["sh", "/seed-data.sh"]

@@ -66,6 +66,8 @@ services:
       dockerfile: Dockerfile.seed
     environment:
       BACKEND_URL: http://turnier-backend:8080
+      # klein oder gross, siehe start-preview.sh
+      SEED_DATASET: ${SEED_DATASET:-klein}
     volumes:
       - ticker-data:/ftp-data
     depends_on:

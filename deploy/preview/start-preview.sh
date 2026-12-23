@@ -6,6 +6,10 @@
 #   ./start-preview.sh --build  # Erzwingt Neubau aller Images
 #   ./start-preview.sh --clean  # Stoppt alles und loescht Volumes
 #   ./start-preview.sh --reset  # Clean + Neustart mit frischen Daten
+#
+# Mit --gross wird statt des kleinen Testturniers eines in der Groesse des letzten Turniers angelegt
+# (22, 14 und 5 Mannschaften). Zum Wechseln:
+#   ./start-preview.sh --reset --gross
 
 set -e
 
@@ -13,25 +17,37 @@ cd "$(dirname "$0")"
 
 COMPOSE="docker compose -f docker-compose.preview.yml -p turnier-preview"
 
-case "${1:-}" in
-  --clean)
-    echo "Stoppe und entferne alle Preview-Container und Volumes..."
-    $COMPOSE down -v --remove-orphans
-    echo "Fertig."
-    exit 0
-    ;;
-  --reset)
-    echo "Reset: Stoppe alles und starte neu..."
-    $COMPOSE down -v --remove-orphans
-    BUILD_FLAG="--build"
-    ;;
-  --build)
-    BUILD_FLAG="--build"
-    ;;
-  *)
-    BUILD_FLAG=""
-    ;;
-esac
+BUILD_FLAG=""
+CLEAN=""
+RESET=""
+SEED_DATASET="klein"
+
+for arg in "$@"; do
+  case "$arg" in
+    --clean) CLEAN=1 ;;
+    --reset) RESET=1 ;;
+    --build) BUILD_FLAG="--build" ;;
+    --gross) SEED_DATASET="gross" ;;
+    *)
+      echo "Unbekannte Option: $arg (moeglich sind --build, --clean, --reset und --gross)"
+      exit 1
+      ;;
+  esac
+done
+export SEED_DATASET
+
+if [ -n "$CLEAN" ]; then
+  echo "Stoppe und entferne alle Preview-Container und Volumes..."
+  $COMPOSE down -v --remove-orphans
+  echo "Fertig."
+  exit 0
+fi
+
+if [ -n "$RESET" ]; then
+  echo "Reset: Stoppe alles und starte neu..."
+  $COMPOSE down -v --remove-orphans
+  BUILD_FLAG="--build"
+fi
 
 echo "======================================"
 echo "  Turniermanager Preview-Umgebung"
@@ -47,7 +63,13 @@ echo "Warte auf Seed-Container..."
 $COMPOSE logs -f seed 2>&1 | while read -r line; do
   echo "  [seed] $line"
   case "$line" in
-    *"Seed-Daten erfolgreich"*|*"ueberspringe Seed"*)
+    *"Seed-Daten erfolgreich"*)
+      break
+      ;;
+    *"ueberspringe Seed"*)
+      if [ "$SEED_DATASET" = "gross" ]; then
+        echo "Es gibt schon ein Turnier. Fuer das grosse Testturnier: ./start-preview.sh --reset --gross"
+      fi
       break
       ;;
     *"FEHLER"*)

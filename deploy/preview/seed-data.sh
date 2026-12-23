@@ -17,6 +17,10 @@ if [ "$EXISTING" != "[]" ] && [ -n "$EXISTING" ]; then
   exit 0
 fi
 
+if [ "${SEED_DATASET:-klein}" = "gross" ]; then
+  exec sh /seed-gross.sh
+fi
+
 # --- 1. Altersgruppen anlegen ---
 echo "Erstelle Altersgruppen..."
 AG_RESPONSE=$(curl -sf -X POST "$API/agegroups/bulk" \

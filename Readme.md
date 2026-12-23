@@ -81,7 +81,12 @@ cd deploy/preview
 ./start-preview.sh --build  # Images neu bauen
 ./start-preview.sh --reset  # Volumes loeschen + neu starten
 ./start-preview.sh --clean  # Alles stoppen + aufraeumen
+./start-preview.sh --reset --gross  # Neu starten mit großem Testturnier
 ```
+
+Ohne `--gross` entsteht ein kleines Turnier mit 13 Mannschaften. Das große hat 22, 14 und 5 Mannschaften auf
+vier Feldern, die Kindergruppe beginnt zwei Stunden später. Die Uhrzeiten richten sich nach dem Start der
+Preview: Die erste Stunde ist gespielt, das nächste Zeitfenster beginnt wenige Minuten später.
 
 Ports: Backend :8080, Frontend :8081, Admin :8082, LiveTicker :8083
 
