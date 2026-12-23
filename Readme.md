@@ -1,43 +1,177 @@
-## Backup & Restore
+# Turniermanager
 
-### Automatische Backups
+Verwaltet ein Indiaca-Turnier mit beliebig vielen Altersgruppen: Spielplan, Qualifikation und Hauptrunde,
+Anzeige für die Halle, Ergebnisse, Ausdrucke und ein Live-Ticker für die Website.
 
-Der `db-backup`-Service in `Deploy/docker-compose.yml` erstellt automatisch alle **10 Minuten** ein Datenbank-Backup der `turnier`-Datenbank.
+- [Ausprobieren](#ausprobieren)
+- [Im echten Betrieb starten](#im-echten-betrieb-starten)
+- [Turnier vorbereiten](#turnier-vorbereiten)
+- [Am Turniertag](#am-turniertag)
+- [Wenn etwas dazwischenkommt](#wenn-etwas-dazwischenkommt)
+- [Website-Export (Live-Ticker)](#website-export-live-ticker)
+- [Backup einspielen](#backup-einspielen)
+- [Entwicklung](#entwicklung)
+- [Begriffe](#begriffe)
 
-Die Backup-Dateien werden im Verzeichnis `Deploy/backups/` gespeichert und haben folgendes Format:
+| Adresse | Was dort läuft |
+|---|---|
+| http://localhost:8081 | **Turniermanager**, die Startseite für alles |
+| http://localhost:8082 | Turnier einrichten, auch über die Startseite erreichbar |
+| http://localhost:8083 | Live-Ticker, nur in der Preview (sonst auf der Website) |
+| http://localhost:8080 | Backend |
 
-```
-backup_YYYY-MM-DD_HH-MM.sql
-```
+---
 
-Beispiel: `backup_2026-04-09_14-30.sql`
+## Ausprobieren
 
-Da das Format mit Datum und Uhrzeit beginnt, sind die Dateien **lexikografisch nach Zeitpunkt sortiert** – das neueste Backup steht am Ende einer alphabetischen Auflistung.
-
-### Backup einspielen
-
-Um ein Backup wiederherzustellen, folgenden Befehl aus dem Wurzelverzeichnis des Repositories ausführen (Dateiname entsprechend anpassen):
+Die Preview startet alles mit einem fertigen Testturnier. Nötig ist nur Docker, unter Windows in einem
+WSL-Terminal.
 
 ```bash
-docker exec -i turnier-maria mariadb -u root -proot turnier < Deploy/backups/backup_YYYY-MM-DD_HH-MM.sql
+cd deploy/preview
+./start-preview.sh                  # Starten
+./start-preview.sh --reset          # Daten löschen und mit kleinem Testturnier neu starten
+./start-preview.sh --reset --gross  # Daten löschen und mit großem Testturnier neu starten
+./start-preview.sh --build          # Nach Änderungen am Code neu bauen, Daten bleiben
+./start-preview.sh --clean          # Alles stoppen, Daten löschen
 ```
 
-**Hinweis:** Vor dem Einspielen sollte der Backend-Service gestoppt werden, damit keine aktiven Datenbankverbindungen bestehen:
+Das kleine Turnier hat 13 Mannschaften. Das große hat 22, 14 und 5 Mannschaften auf vier Feldern, die
+Kindergruppe beginnt zwei Stunden später. Seine Uhrzeiten richten sich nach dem Start: Die erste Stunde ist
+gespielt, das nächste Zeitfenster beginnt wenige Minuten später.
+
+Preview und echter Betrieb nutzen dieselben Ports und können nicht gleichzeitig laufen.
+
+---
+
+## Im echten Betrieb starten
+
+1. Im Ordner `deploy` eine Datei `.env` anlegen:
+
+   ```bash
+   # Adresse dieses Rechners im Netzwerk, damit auch andere Geräte zugreifen können
+   BACKEND_URL=192.168.0.10:8080
+
+   # Unter Linux und WSL: Ausgabe von "id -u" und "id -g"
+   UID=1000
+   GID=1000
+
+   # Nur für den Live-Ticker auf der Website, siehe "Website-Export"
+   FTP_HOST=
+   FTP_USER=
+   FTP_PASS=
+   ```
+
+   `BACKEND_URL` wird im Browser verwendet. Mit `localhost:8080` (Standard) funktioniert der Turniermanager nur
+   auf dem Rechner selbst, nicht auf anderen Laptops oder Anzeigen.
+
+2. Starten:
+
+   ```bash
+   cd deploy
+   docker compose pull
+   docker compose up -d
+   ```
+
+3. http://localhost:8081 öffnen, auf anderen Geräten mit der Adresse des Rechners, zum Beispiel
+   http://192.168.0.10:8081.
+
+`docker compose stop` hält alles an, `docker compose up -d` startet es wieder. Die Daten liegen in
+`deploy/data01` und bleiben erhalten.
+
+**Welche Version läuft?** `docker compose pull` lädt die zuletzt veröffentlichte Version. Veröffentlicht wird,
+sobald ein Git-Tag gepusht wird. Einen Stand ohne Tag baut man selbst, dann `docker compose pull` weglassen:
 
 ```bash
-docker compose -f deploy/docker-compose.yml stop turnier-backend
-docker exec -i turnier-maria mariadb -u root -proot turnier < deploy/backups/backup_YYYY-MM-DD_HH-MM.sql
-docker compose -f deploy/docker-compose.yml start turnier-backend
+# Im Hauptverzeichnis
+docker build -t ghcr.io/jf-landkreis-karlsruhe/turnier-backend:latest TurnierManagerBackend
+docker build -t ghcr.io/jf-landkreis-karlsruhe/turnier-frontend:latest frontend
+docker build -t ghcr.io/jf-landkreis-karlsruhe/turnier-admin:latest admin
+```
+
+**Neues Turnier:** Eine Datenbank enthält genau ein Turnier. Für das nächste alles stoppen und die alten Daten
+beiseitelegen, beim Start entsteht eine leere Datenbank:
+
+```bash
+cd deploy
+docker compose down
+mv data01 data01-alt
+docker compose up -d
 ```
 
 ---
 
-## Admin-Oberfläche
+## Turnier vorbereiten
 
-Die Seiten aus `admin/` sind im Turniermanager unter „Turnier einrichten“ eingebettet. Der Webserver des
-Frontends leitet dafür `/verwaltung/` an den Container `admin-frontend` weiter. Heißt er anders, lässt sich das
-mit `ADMIN_UPSTREAM` (zum Beispiel `mein-admin:80`) am Frontend-Container einstellen. Direkt über Port 8082
-bleibt die Oberfläche ebenfalls erreichbar.
+Auf der Startseite „Turnier einrichten“ öffnen und der Reihe nach ausfüllen:
+
+1. **Configure Tournament:** Name, Datum, Beginn, Spielzeit und Pause zwischen den Spielen.
+2. **Age Group Management:** Altersgruppen anlegen.
+3. **Pitch Management:** Spielfelder anlegen. Jedes Feld gehört zu genau einer Altersgruppe.
+4. **Team Management:** Mannschaften eintragen, unter „Bulk Upload Teams“ mehrere auf einmal (eine pro Zeile).
+5. **Start Qualification Round:** Spielplan erzeugen. Danach lässt sich die Qualifikation nicht noch einmal starten.
+   - *Umfang:* jeder gegen jeden, oder so viele Spiele, wie bis zu einer Endzeit passen. Dabei spielen alle
+     Mannschaften einer Gruppe möglichst gleich oft.
+   - *Zeit für Pausen:* bleibt bis zur Endzeit frei, zum Beispiel für das Mittagessen.
+   - *Spätere Startzeit pro Altersgruppe:* zum Beispiel für die Kindergruppe.
+
+Der **Turnier-Planer** rechnet vorab aus, ob Mannschaften, Ligen und Spielzeit in den Tag passen. Er ändert
+nichts am Turnier.
+
+**Anzeigen in der Halle:** Auf der Startseite gibt es je Altersgruppe „Spielübersicht“, „Ergebnisse“ und beides
+zusammen. Über „Anzeige einstellen“ oben rechts lassen sich das automatische Scrollen abschalten und der
+Abstand zum Rand vergrößern, falls der Bildschirm etwas abschneidet. Das gilt nur für den jeweiligen Browser.
+
+**Ausdrucke:** Im Bereich „Admin“ gibt es Schiedsrichterzettel je Feld und Turnierergebnisse je Altersgruppe.
+
+---
+
+## Am Turniertag
+
+### Spielleiter: Spiele starten und beenden
+
+Alle Altersgruppen spielen in gemeinsamen Zeitfenstern. Im Bereich „Spielleiter“ steht das nächste oben.
+
+1. **Spiel starten** (▶): Der Anpfiff ertönt und die Uhr läuft.
+2. Zur Halbzeit und zum Ende kommen die Signale von selbst.
+3. **Spiel beenden** (Pfeil rechts oben): Danach rückt das nächste Zeitfenster nach. Hat es länger gedauert,
+   verschiebt sich der restliche Plan automatisch mit.
+
+Die Seite am besten nur auf einem Rechner öffnen und nicht neu laden, solange Spiele laufen. Mit dem Schalter
+oben rechts lassen sich Spiele anhalten und zurücksetzen.
+
+### Admin: Ergebnisse eintragen
+
+Im Bereich „Admin“ stehen alle Spiele der Runde. Beendete Spiele sind gelb, dort das Ergebnis eintragen und
+speichern. Gespeicherte Spiele sind grün und lassen sich weiterhin korrigieren. Orange heißt: geändert, aber
+noch nicht gespeichert.
+
+### Wechsel in die Hauptrunde
+
+1. Alle Spiele beenden und **alle Ergebnisse eintragen**. Spiele ohne Ergebnis werden beim Wechsel gelöscht.
+2. Im Bereich „Admin“ über das Zahnrad einstellen: Mannschaften je Liga für jede Altersgruppe, Spielzeit,
+   Pausenzeit und bei Bedarf eine feste Startzeit.
+3. **Nächste Runde** drücken. Das lässt sich nicht rückgängig machen.
+
+Die Mannschaften werden nach ihrer Tabelle in Ligen eingeteilt, die besten in Liga 1. Dort spielt jeder gegen
+jeden.
+
+---
+
+## Wenn etwas dazwischenkommt
+
+| Situation | Lösung |
+|---|---|
+| Pause einfügen | Admin → „Pause einfügen“, für alle oder eine Altersgruppe. Die Spiele danach rücken nach hinten. Geht nur für den heutigen Tag. |
+| Pause entfernen | Spielleiter → Papierkorb an der Pause |
+| Alles später oder früher | Turnier einrichten → „Spielplan bearbeiten“ → „Ab einer Uhrzeit“. Eine negative Zahl zieht die Spiele vor. |
+| Spiel auf ein anderes Feld oder eine andere Uhrzeit legen | „Spielplan bearbeiten“ → „Verschieben“ beim Spiel |
+| Zwei Spiele tauschen | „Spielplan bearbeiten“ → „Tauschen“ bei beiden Spielen |
+| Mannschaft fällt aus oder die Zeit reicht nicht | „Spielplan bearbeiten“ → einzelne Spiele oder alle ab einer Uhrzeit löschen |
+| Falsches Ergebnis | Admin → Ergebnis ändern und noch einmal speichern |
+
+Laufende und gespielte Spiele bleiben dabei unverändert. Ist ein Feld schon belegt oder müsste eine Mannschaft
+zweimal gleichzeitig spielen, wird die Änderung mit einem Hinweis abgelehnt.
 
 ---
 
@@ -60,6 +194,10 @@ Eingerichtet wird der Export über Umgebungsvariablen des Backends, am einfachst
 | `EXPORT_PEER_URLS` | Weitere Instanzen, deren Altersgruppen mit hochgeladen werden (kommasepariert) | |
 | `EXPORT_DIRECTORY` | Lokales Verzeichnis statt FTP | |
 
+Der Live-Ticker selbst ist eine statische Seite: den Inhalt von `live-ticker/` einmalig auf den Webserver
+kopieren. `FTP_PATH` muss auf dessen Unterordner `data` zeigen. Texte wie Zeitplan oder Anfahrt stehen dort in
+`infos.json` und werden von Hand gepflegt, siehe [live-ticker/README.md](live-ticker/README.md).
+
 ### Mehrere Instanzen
 
 Bei mehreren Instanzen lädt nur eine hoch. Sie bekommt die FTP-Daten und in `EXPORT_PEER_URLS` die Adressen
@@ -71,48 +209,75 @@ eine von ihnen aus, bleibt ihr letzter Stand auf der Website. Die Altersgruppen 
 Der Container `turnier-sync` entfällt und muss gestoppt werden. Die FTP-Variablen heißen weiter gleich.
 `BACKEND_URLS` wird durch `EXPORT_PEER_URLS` ersetzt, dort steht die eigene Instanz nicht mehr mit drin.
 
-### Preview-Umgebung
+---
 
-Fuer lokale Entwicklung steht eine Preview-Umgebung bereit, die alle Services inklusive Seed-Daten startet:
+## Backup einspielen
+
+Der Container `db-backup` sichert die Datenbank alle **10 Minuten** nach `deploy/backups/`, zum Beispiel als
+`backup_2026-04-09_14-30.sql`. Das neueste Backup steht alphabetisch am Ende.
+
+Beim Einspielen gehen alle Eingaben verloren, die danach gemacht wurden. Das Backend solange stoppen (aus dem
+Hauptverzeichnis, Dateiname anpassen):
 
 ```bash
-cd deploy/preview
-./start-preview.sh          # Starten
-./start-preview.sh --build  # Images neu bauen
-./start-preview.sh --reset  # Volumes loeschen + neu starten
-./start-preview.sh --clean  # Alles stoppen + aufraeumen
-./start-preview.sh --reset --gross  # Neu starten mit großem Testturnier
+docker compose -f deploy/docker-compose.yml stop turnier-backend
+docker exec -i turnier-maria mariadb -u root -proot turnier < deploy/backups/backup_YYYY-MM-DD_HH-MM.sql
+docker compose -f deploy/docker-compose.yml start turnier-backend
 ```
-
-Ohne `--gross` entsteht ein kleines Turnier mit 13 Mannschaften. Das große hat 22, 14 und 5 Mannschaften auf
-vier Feldern, die Kindergruppe beginnt zwei Stunden später. Die Uhrzeiten richten sich nach dem Start der
-Preview: Die erste Stunde ist gespielt, das nächste Zeitfenster beginnt wenige Minuten später.
-
-Ports: Backend :8080, Frontend :8081, Admin :8082, LiveTicker :8083
-
-Die Preview-Umgebung schreibt den Export direkt in das Verzeichnis des Live-Tickers statt per FTP.
 
 ---
 
-## Tests
+## Entwicklung
+
+| Ordner | Inhalt |
+|---|---|
+| `TurnierManagerBackend` | Backend (Java 21, Spring Boot, MariaDB) |
+| `frontend` | Turniermanager (Flutter Web) |
+| `admin` | „Turnier einrichten“ (statische HTML-Seiten) |
+| `live-ticker` | Live-Ticker für die Website |
+| `deploy` | Docker Compose für den Betrieb und die Preview |
+
+Einzeln starten:
 
 ```bash
-cd TurnierManagerBackend && sh mvnw test  # Backend, nutzt eine In-Memory-Datenbank
-cd frontend && flutter test               # Frontend
-cd live-ticker && npm ci && npm test      # Live-Ticker
+cd TurnierManagerBackend && docker compose up -d && sh ./mvnw spring-boot:run  # Datenbank und Backend
+cd frontend && flutter run -d chrome                                           # Frontend
+cd admin && python3 -m http.server 8082                                        # Admin-Seiten
+```
+
+Das Frontend bettet die Admin-Seiten unter `/verwaltung/` ein. Das übernimmt erst sein Webserver im Container,
+beim Start mit `flutter run` die Seiten direkt über Port 8082 öffnen. Heißt der Container nicht
+`admin-frontend`, lässt sich das mit `ADMIN_UPSTREAM` (zum Beispiel `mein-admin:80`) am Frontend einstellen.
+
+### Tests
+
+```bash
+cd TurnierManagerBackend && sh ./mvnw test  # Backend, nutzt eine In-Memory-Datenbank
+cd frontend && flutter test                 # Frontend
+cd live-ticker && npm ci && npm test        # Live-Ticker
 ```
 
 Bei jedem Push laufen alle Tests automatisch auf GitHub (`.github/workflows/test.yml`).
+
+### Veröffentlichen
+
+Ein gepushter Git-Tag baut die Docker-Images und veröffentlicht sie als `latest`:
+
+```bash
+git tag 3.0.0
+git push origin 3.0.0
+```
 
 ---
 
 ## Begriffe
 
-#### Altersklasse
-Es gibt 3 Altersklassen, jede Altersklasse spielt ihr eingenes Turnier und hat ihre eigenen Spielfelder (verschiedene Größen)
+**Altersgruppe:** Spielt ihr eigenes Turnier auf eigenen Spielfeldern. Es kann beliebig viele geben.
 
-#### Spielrunde
-Es gibt 2 Spielrunden, die Vorrunde um die Mannschaften in der Hauptrunde in Ligen einzuteilen. Die 1. Spielrunde aller Altersklassen soll gleichzeitig fertig sein. Die 2. Spielrunde möglichst ähnlich.
+**Runde:** Es gibt zwei. Die Qualifikation teilt die Mannschaften ein, in der Hauptrunde spielen etwa gleich
+starke Mannschaften gegeneinander.
 
-#### Liga
-Pro Spielrunde gibt es Ligen. In einer Liga sind nur Mannschaften einer Altersklassen.
+**Liga:** Gruppe von Mannschaften einer Altersgruppe, die gegeneinander spielen. In der Qualifikation gibt es
+eine je Altersgruppe, in der Hauptrunde mehrere.
+
+**Zeitfenster:** Alle Spiele, die gleichzeitig beginnen, über alle Altersgruppen hinweg.
