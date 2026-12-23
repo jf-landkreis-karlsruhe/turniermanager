@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -25,6 +26,7 @@ public class ExportService {
     private final ScheduledGameRepository scheduledGameRepository;
     private final ScheduledItemRepository scheduledItemRepository;
     private final ScheduledBreakRepository scheduledBreakRepository;
+    private final RoundStatsService roundStatsService;
 
     private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter ISO_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
@@ -42,9 +44,9 @@ public class ExportService {
 
         List<ExportAgeGroupRefDTO> ageGroupRefs = ageGroups.stream()
                 .map(ag -> new ExportAgeGroupRefDTO(
-                        ag.getName().toLowerCase(),
+                        toSlug(ag.getName()),
                         ag.getName(),
-                        "data/" + ag.getName().toLowerCase() + ".json"
+                        "data/" + toSlug(ag.getName()) + ".json"
                 ))
                 .toList();
 
@@ -58,7 +60,7 @@ public class ExportService {
     @Transactional(readOnly = true)
     public ExportAgeGroupDTO exportAgeGroup(String slug) {
         AgeGroup ageGroup = ageGroupRepository.findAll().stream()
-                .filter(ag -> ag.getName().equalsIgnoreCase(slug))
+                .filter(ag -> toSlug(ag.getName()).equals(slug))
                 .findFirst()
                 .orElse(null);
 
@@ -70,7 +72,7 @@ public class ExportService {
         List<ScheduleItem> items = scheduledItemRepository.findByAgeGroupOrderByStartTimeAsc(ageGroup);
 
         if (items.isEmpty()) {
-            return new ExportAgeGroupDTO(ageGroup.getName(), formatNow(), List.of(), List.of());
+            return new ExportAgeGroupDTO(ageGroup.getName(), formatNow(), List.of(), List.of(), List.of());
         }
 
         // Spiel-Items filtern
@@ -95,7 +97,7 @@ public class ExportService {
 
         List<ExportPauseDTO> pauses = mapBreaks(breakItems);
 
-        return new ExportAgeGroupDTO(ageGroup.getName(), formatNow(), matches, pauses);
+        return new ExportAgeGroupDTO(ageGroup.getName(), formatNow(), matches, pauses, mapTables(ageGroup));
     }
 
     // ---- Interne Hilfsmethoden ----
@@ -103,8 +105,10 @@ public class ExportService {
     private ExportMatchDTO mapGameToMatch(ScheduledGame game) {
         ScheduleItem item = game.getScheduleItem();
         String status = deriveStatus(item);
-        Integer scoreA = "scheduled".equals(status) ? null : game.getTeamAScore();
-        Integer scoreB = "scheduled".equals(status) ? null : game.getTeamBScore();
+        // Nur eingetragene Ergebnisse ausgeben, sonst erscheint ein beendetes Spiel als 0:0
+        boolean hasResult = item.getStatus() == GameStatus.COMPLETED_AND_STATED;
+        Integer scoreA = hasResult ? game.getTeamAScore() : null;
+        Integer scoreB = hasResult ? game.getTeamBScore() : null;
 
         return new ExportMatchDTO(
                 game.getGameNumber(),
@@ -116,6 +120,40 @@ public class ExportService {
                 scoreA,
                 scoreB
         );
+    }
+
+    private List<ExportTableDTO> mapTables(AgeGroup ageGroup) {
+        return roundStatsService.getStatsByAgeGroup(ageGroup.getId()).leagueTables().stream()
+                .map(table -> new ExportTableDTO(table.leagueName(), mapTableRows(table.teams())))
+                .toList();
+    }
+
+    private List<ExportTableDTO.Row> mapTableRows(List<TeamScoreStatsDTO> teams) {
+        List<ExportTableDTO.Row> rows = new ArrayList<>();
+        for (TeamScoreStatsDTO team : teams) {
+            rows.add(new ExportTableDTO.Row(
+                    rows.size() + 1,
+                    team.teamName(),
+                    team.victories() + team.draws() + team.defeats(),
+                    team.victories(),
+                    team.draws(),
+                    team.defeats(),
+                    team.ownScoredGoals(),
+                    team.enemyScoredGoals(),
+                    team.totalPoints()
+            ));
+        }
+        return rows;
+    }
+
+    /** Macht aus dem Namen einer Altersgruppe einen Dateinamen, der in URLs und per FTP funktioniert. */
+    static String toSlug(String name) {
+        String ascii = name.toLowerCase(Locale.GERMAN)
+                .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss");
+        return Normalizer.normalize(ascii, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-|-$", "");
     }
 
     private String deriveStatus(ScheduleItem item) {

@@ -8,6 +8,8 @@ import de.jf.karlsruhe.model.enums.RoundType;
 import de.jf.karlsruhe.service.GamePlanGeneratorService;
 import de.jf.karlsruhe.service.TournamentManagementService;
 import lombok.AllArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @CrossOrigin(origins = "*")
@@ -34,7 +36,6 @@ public class TournamentController {
     private void endQualificationRound(@RequestBody EndQualificationRoundDTO endQualificationRoundDTO) {
         Round activeRound = tournamentManagementService.getActiveRound();
         if(activeRound.getRoundType() != RoundType.QUALIFICATION ) return;
-        gamePlanGeneratorService.cancelCurrentGames();
         gamePlanGeneratorService.endQualification(endQualificationRoundDTO.maxTeamsPerLeague(), endQualificationRoundDTO.roundName());
     }
 
@@ -42,8 +43,16 @@ public class TournamentController {
     private void endQualificationRoundDetailed(@RequestBody EndQualificationRoundDetailedDTO endQualificationRoundDetailedDTO) {
         Round activeRound = tournamentManagementService.getActiveRound();
         if(activeRound.getRoundType() != RoundType.QUALIFICATION ) return;
-        tournamentManagementService.updateTimeSettings(endQualificationRoundDetailedDTO.playTimeInSeconds(), endQualificationRoundDetailedDTO.breakTimeInSeconds());
-        gamePlanGeneratorService.cancelCurrentGames();
-        gamePlanGeneratorService.endQualificationDetailed(endQualificationRoundDetailedDTO.maxTeamsPerLeaguePerAgeGroup(), endQualificationRoundDetailedDTO.roundName());
+        gamePlanGeneratorService.endQualificationDetailed(endQualificationRoundDetailedDTO);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> handleInvalidInput(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(e.getMessage());
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<String> handleConflict(IllegalStateException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
     }
 }

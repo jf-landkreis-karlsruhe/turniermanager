@@ -60,7 +60,6 @@ public class GameTimingService {
         long roundedMinutes = (long) Math.ceil(seconds / 60.0);
         Duration roundedDelay = Duration.ofMinutes(roundedMinutes);
 
-        System.out.println(roundedMinutes);
         List<ScheduleItem> allUpcoming = scheduledItemRepository.findAll().stream()
                 .filter(item -> item.getStatus() == GameStatus.SCHEDULED)
                 .toList();

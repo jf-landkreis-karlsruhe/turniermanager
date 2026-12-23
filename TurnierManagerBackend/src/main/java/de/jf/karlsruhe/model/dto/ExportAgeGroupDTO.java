@@ -14,4 +14,5 @@ public class ExportAgeGroupDTO {
     private String lastUpdated;
     private List<ExportMatchDTO> matches;
     private List<ExportPauseDTO> pauseTimes;
+    private List<ExportTableDTO> tables;
 }

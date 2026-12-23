@@ -2,6 +2,7 @@ package de.jf.karlsruhe.service;
 
 import de.jf.karlsruhe.model.base.*;
 import de.jf.karlsruhe.model.dto.EmergencyGameInsertationDTO;
+import de.jf.karlsruhe.model.dto.EndQualificationRoundDetailedDTO;
 import de.jf.karlsruhe.model.dto.TeamStatsDTO;
 import de.jf.karlsruhe.model.enums.GameStatus;
 import de.jf.karlsruhe.model.enums.RoundType;
@@ -184,8 +185,6 @@ public class GamePlanGeneratorService {
             Pitch bestPitch = findBestAvailablePitch(pitchNextAvailableTimes);
             LocalDateTime desiredStartTime = pitchNextAvailableTimes.get(bestPitch);
 
-            System.out.println(desiredStartTime);
-
             LocalDateTime actualEndTime = desiredStartTime.plus(gameDuration);
 
             ScheduleItem gameItem = ScheduleItem.builder()
@@ -351,36 +350,53 @@ public class GamePlanGeneratorService {
         return returnLeagues;
     }
 
+    /**
+     * Beendet die Qualifikation und plant die Hauptrunde. Läuft als eine Transaktion: Schlägt die
+     * Planung fehl, bleibt der bisherige Spielplan vollständig erhalten.
+     */
     @Transactional
     public void endQualification(int maxTeamsPerLeague, String roundName) {
-        Tournament tournament = tournamentRepository.findAll().getFirst();
-        if (tournament == null) return;
-        Round finalPhase = roundRepository.save(Round.builder().name(roundName).orderIndex(2).roundType(RoundType.FINAL_STAGE).tournament(tournament).build());
-        List<League> leagues = leagueRepository.findAll();
-
-
-        for (League league : leagues) {
-            List<Team> rankedTeams = rankTeamsByPerformance(league);
-            List<League> equalLeagues = createEqualLeagues(league.getAgeGroup(), maxTeamsPerLeague, tournament, finalPhase, rankedTeams);
-            generateScheduleForMultipleLeague(equalLeagues, tournament);
-            //equalLeagues.forEach(item -> generateScheduleForSingleLeague(item, tournament));
-        }
-
+        Map<UUID, Integer> maxTeams = ageGroupRepository.findAll().stream()
+                .collect(Collectors.toMap(AgeGroup::getId, ageGroup -> maxTeamsPerLeague));
+        startFinalStage(maxTeams, roundName);
     }
 
+    /**
+     * Wie {@link #endQualification(int, String)}, aber mit Ligagröße je Altersgruppe und neuen Spielzeiten.
+     */
     @Transactional
-    public void endQualificationDetailed(HashMap<UUID, Integer> maxTeamsPerLeaguePerAgeGroup, String roundName) {
+    public void endQualificationDetailed(EndQualificationRoundDetailedDTO dto) {
         Tournament tournament = tournamentRepository.findAll().getFirst();
-        if (tournament == null) return;
-        Round finalPhase = roundRepository.save(Round.builder().name(roundName).orderIndex(2).roundType(RoundType.FINAL_STAGE).tournament(tournament).build());
-        List<League> leagues = leagueRepository.findAll();
-        for (League league : leagues) {
-            List<Team> rankedTeams = rankTeamsByPerformance(league);
-            List<League> equalLeagues = createEqualLeagues(league.getAgeGroup(), maxTeamsPerLeaguePerAgeGroup.get(league.getAgeGroup().getId()), tournament, finalPhase, rankedTeams);
-            generateScheduleForMultipleLeague(equalLeagues, tournament);
-            //equalLeagues.forEach(item -> generateScheduleForSingleLeague(item, tournament));
-        }
+        tournament.setPlayTimeInSeconds(dto.playTimeInSeconds());
+        tournament.setBreakTimeInSeconds(dto.breakTimeInSeconds());
+        startFinalStage(dto.maxTeamsPerLeaguePerAgeGroup(), dto.roundName());
+    }
 
+    private void startFinalStage(Map<UUID, Integer> maxTeamsPerAgeGroup, String roundName) {
+        List<League> qualificationLeagues = leagueRepository.findAll();
+        validateLeagueSizes(qualificationLeagues, maxTeamsPerAgeGroup);
+
+        cancelCurrentGames();
+
+        Tournament tournament = tournamentRepository.findAll().getFirst();
+        Round finalPhase = roundRepository.save(Round.builder().name(roundName).orderIndex(2).roundType(RoundType.FINAL_STAGE).tournament(tournament).build());
+        for (League league : qualificationLeagues) {
+            if (league.getTeams().isEmpty()) continue;
+            AgeGroup ageGroup = league.getAgeGroup();
+            List<League> equalLeagues = createEqualLeagues(ageGroup, maxTeamsPerAgeGroup.get(ageGroup.getId()), tournament, finalPhase, rankTeamsByPerformance(league));
+            generateScheduleForMultipleLeague(equalLeagues, tournament);
+        }
+    }
+
+    private void validateLeagueSizes(List<League> leagues, Map<UUID, Integer> maxTeamsPerAgeGroup) {
+        for (League league : leagues) {
+            if (league.getTeams().isEmpty()) continue;
+            Integer maxTeams = maxTeamsPerAgeGroup.get(league.getAgeGroup().getId());
+            if (maxTeams == null || maxTeams < 2) {
+                throw new IllegalArgumentException("Für die Altersgruppe " + league.getAgeGroup().getName()
+                        + " fehlt eine gültige Ligagröße (mindestens 2 Mannschaften).");
+            }
+        }
     }
 
 
@@ -438,6 +454,9 @@ public class GamePlanGeneratorService {
 
     @Transactional
     public void startQualification() {
+        if (roundRepository.count() > 0) {
+            throw new IllegalStateException("Es wurde bereits eine Runde gestartet.");
+        }
         Tournament tournament = tournamentRepository.findAll().getFirst();
 
         // 1. Die Runde erstellen
@@ -475,9 +494,15 @@ public class GamePlanGeneratorService {
         cancelGames(gamesToCancel);
     }
 
+    /**
+     * Löscht alle noch nicht gespielten Spiele und Pausen ab einem Zeitpunkt. Bereits gespielte Spiele
+     * (mit oder ohne eingetragenes Ergebnis) bleiben erhalten.
+     */
     @Transactional
     public void cancelGamesFromTime(LocalDateTime cancelTime) {
-        List<ScheduleItem> items = scheduledItemRepository.findByStartTimeIsAfter(cancelTime.minusSeconds(1));
+        List<ScheduleItem> items = scheduledItemRepository.findByStartTimeIsAfter(cancelTime.minusSeconds(1)).stream()
+                .filter(item -> item.getStatus() == GameStatus.SCHEDULED)
+                .toList();
         cancelGames(items);
     }
 
