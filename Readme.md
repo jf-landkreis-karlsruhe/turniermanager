@@ -93,7 +93,7 @@ Die Preview-Umgebung nutzt einen direkten Volume-Sync statt FTP.
 ## Tests
 
 ```bash
-cd TurnierManagerBackend && ./mvnw test   # Backend, nutzt eine In-Memory-Datenbank
+cd TurnierManagerBackend && sh mvnw test  # Backend, nutzt eine In-Memory-Datenbank
 cd frontend && flutter test               # Frontend
 cd live-ticker && npm ci && npm test      # Live-Ticker
 ```
