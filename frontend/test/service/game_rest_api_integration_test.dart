@@ -141,6 +141,36 @@ void main() {
     });
   });
 
+  group('start games', () {
+    final start = DateTime(2027, 3, 20, 10);
+
+    Future<bool> startWith(MockClientHandler handler) =>
+        GameRestApiImplementation(base, httpClient: MockClient(handler))
+            .startGames(start);
+
+    test('sends the planned start time', () async {
+      late http.Request sent;
+      expect(
+        await startWith((request) async {
+          sent = request;
+          return http.Response('', 200);
+        }),
+        isTrue,
+      );
+      expect(sent.url.path, '/games/start-slot');
+      expect(jsonDecode(sent.body)['plannedStartTime'],
+          startsWith('2027-03-20T10:00:00'));
+    });
+
+    test('is refused only if the games are no longer planned at this time',
+        () async {
+      expect(await startWith((_) async => http.Response('', 404)), isFalse);
+      expect(await startWith((_) async => http.Response('', 500)), isTrue);
+      expect(await startWith((_) => throw const SocketException('offline')),
+          isTrue);
+    });
+  });
+
   group('GameRestApiImplementation + MockClient (error responses)', () {
     const base = 'http://test.local';
 

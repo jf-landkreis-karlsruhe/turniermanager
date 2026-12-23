@@ -105,6 +105,7 @@
 
     const time = value => value.slice(11, 16);
     const isOpen = entry => entry.status === 'SCHEDULED';
+    const isRunning = entry => entry.status === 'IN_PROGRESS';
     const describe = entry => entry.type === 'BREAK'
       ? `Pause (${entry.message ?? 'ohne Text'})`
       : `Spiel ${entry.gameNumber}: ${entry.teamA} gegen ${entry.teamB}`;
@@ -139,7 +140,7 @@
 
       const group = byId('filterGroup').value;
       const visible = schedule.filter(entry =>
-        (byId('showPlayed').checked || isOpen(entry)) && (!group || entry.ageGroupId === group));
+        (byId('showPlayed').checked || isOpen(entry) || isRunning(entry)) && (!group || entry.ageGroupId === group));
       byId('entries').replaceChildren(...visible.map(createRow));
       byId('empty').classList.toggle('hidden', visible.length > 0);
 
@@ -158,7 +159,7 @@
       const actions = row.insertCell();
       actions.className = 'p-2 whitespace-nowrap text-right';
       if (!isOpen(entry)) {
-        actions.textContent = 'Gespielt';
+        actions.textContent = isRunning(entry) ? 'Läuft gerade' : 'Gespielt';
       } else if (swapping) {
         if (swapping.id !== entry.id) {
           actions.append(createButton('Hiermit tauschen', entry, () => swapWith(entry)));

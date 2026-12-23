@@ -33,6 +33,16 @@ class FakeGameManager extends ChangeNotifier implements GameManager {
     getResultsByAgeGroupNameCommand =
         Command.createAsyncNoResult<String>((_) async {});
 
+    startGamesCommand = Command.createAsync<DateTime, bool>(
+      (start) async {
+        startedGames.add(start);
+        return startGamesReturns;
+      },
+      initialValue: false,
+    );
+    resetGamesCommand = Command.createAsyncNoResult<DateTime>((start) async {
+      resetGames.add(start);
+    });
     endCurrentGamesCommand = Command.createAsync<DateTime, bool>(
       (_) async {
         endCurrentGamesInvocations++;
@@ -50,6 +60,9 @@ class FakeGameManager extends ChangeNotifier implements GameManager {
     );
     getCurrentRoundCommand = Command.createAsyncNoParamNoResult(() async {
       getCurrentRoundInvocations++;
+      if (gameGroupsAfterReload != null) {
+        setGameGroups(gameGroupsAfterReload!);
+      }
     });
 
     getAgeGroupsCommand = Command.createAsyncNoParamNoResult(() async {});
@@ -143,6 +156,11 @@ class FakeGameManager extends ChangeNotifier implements GameManager {
   final List<Pitch> _pitches;
 
   /// Configure outcomes for integration / widget tests (default: false).
+  bool startGamesReturns = true;
+  final List<DateTime> startedGames = [];
+  final List<DateTime> resetGames = [];
+  List<GameGroup>? gameGroupsAfterReload;
+
   bool endCurrentGamesReturns = false;
   int endCurrentGamesInvocations = 0;
 
@@ -194,6 +212,12 @@ class FakeGameManager extends ChangeNotifier implements GameManager {
 
   @override
   late Command<String, void> getResultsByAgeGroupNameCommand;
+
+  @override
+  late Command<DateTime, bool> startGamesCommand;
+
+  @override
+  late Command<DateTime, void> resetGamesCommand;
 
   @override
   late Command<DateTime, bool> endCurrentGamesCommand;

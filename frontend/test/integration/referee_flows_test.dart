@@ -187,6 +187,97 @@ void main() {
     });
   });
 
+  group('Plan changed while the page was open', () {
+    Finder runningCard() => find.byWidgetPredicate(
+          (w) => w is Card && w.color == Colors.blue,
+        );
+
+    testWidgets('start marks the games as running in the backend',
+        (tester) async {
+      await pumpReferee(tester);
+      await tester.tap(find.byTooltip('Spiel starten'));
+      await settle(tester);
+
+      expect(gameManager.startedGames, [sampleGameGroupStartTime()]);
+      expect(runningCard(), findsOneWidget);
+
+      await stopCountdownIfPossible(tester);
+      expect(gameManager.resetGames, [sampleGameGroupStartTime()]);
+      expect(runningCard(), findsNothing);
+    });
+
+    testWidgets('games that were moved are not started but reloaded',
+        (tester) async {
+      gameManager.startGamesReturns = false;
+      await pumpReferee(tester);
+
+      await tester.tap(find.byTooltip('Spiel starten'));
+      await settle(tester);
+
+      expect(find.textContaining('Der Spielplan wurde geändert'), findsOneWidget);
+      expect(soundPlayer.playSoundLog, isEmpty);
+      expect(runningCard(), findsNothing);
+      expect(gameManager.getCurrentRoundInvocations, 1);
+    });
+
+    testWidgets('failed end keeps the games running and can be repeated',
+        (tester) async {
+      await pumpReferee(tester);
+      await tester.tap(find.byTooltip('Spiel starten'));
+      await settle(tester);
+
+      Future<void> end() async {
+        await tester.tap(find.byTooltip('Spiel beenden'));
+        await settle(tester);
+        await tester.tap(find.text('OK'));
+        await settle(tester);
+      }
+
+      await end();
+      expect(runningCard(), findsOneWidget);
+      expect(di<SettingsManager>().currentlyRunningGames, isNotNull);
+
+      gameManager.endCurrentGamesReturns = true;
+      await end();
+      await settle(tester);
+      expect(gameManager.endCurrentGamesInvocations, 2);
+      expect(runningCard(), findsNothing);
+      expect(di<SettingsManager>().currentlyRunningGames, isNull);
+    });
+
+    testWidgets('games ended elsewhere are no longer running here',
+        (tester) async {
+      await pumpReferee(tester);
+      await tester.tap(find.byTooltip('Spiel starten'));
+      await settle(tester);
+
+      gameManager.gameGroupsAfterReload = [sampleBreakOnlyGameGroup()];
+      await tester.tap(find.byTooltip('Spiel beenden'));
+      await settle(tester);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+
+      await settle(tester);
+
+      expect(di<SettingsManager>().currentlyRunningGames, isNull);
+      expect(runningCard(), findsNothing);
+    });
+
+    testWidgets('running games can be ended after a page reload',
+        (tester) async {
+      gameManager.endCurrentGamesReturns = true;
+      gameManager.setGameGroups([sampleGameGroup()..running = true]);
+      await pumpReferee(tester);
+
+      await tester.tap(find.byTooltip('Spiel beenden'));
+      await settle(tester);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+
+      expect(gameManager.endCurrentGamesInvocations, 1);
+    });
+  });
+
   group('Break insert / delete', () {
     testWidgets('delete break success refreshes round', (tester) async {
       gameManager.deleteBreakReturns = true;

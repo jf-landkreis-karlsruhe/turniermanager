@@ -4,6 +4,7 @@ import 'package:tournament_manager/src/model/referee/game_settings.dart';
 import 'package:tournament_manager/src/model/referee/pitch.dart';
 import 'package:tournament_manager/src/model/referee/round_settings.dart';
 import 'package:tournament_manager/src/model/referee/team.dart';
+import 'package:tournament_manager/src/serialization/game_status.dart';
 import 'package:tournament_manager/src/serialization/referee/game_dto.dart';
 import 'package:tournament_manager/src/serialization/referee/game_group_dto.dart';
 import 'package:tournament_manager/src/serialization/referee/game_settings_dto.dart';
@@ -23,7 +24,9 @@ class RefereeMapper {
     return GameGroup(
       dto.startTime,
       dto.playTimeInSeconds,
-    )..games = dto.games.map((game) => mapGame(game)).toList();
+    )
+      ..games = dto.games.map((game) => mapGame(game)).toList()
+      ..running = dto.games.any((game) => game.status == GameStatus.inProgress);
   }
 
   Team mapTeam(TeamDto dto) {

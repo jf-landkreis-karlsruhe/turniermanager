@@ -361,6 +361,9 @@ class _GameViewState extends State<GameView> {
 
   bool gameTimeEnded = false;
 
+  /// Start and end wait for the backend, a second tap must not send them twice.
+  bool requestPending = false;
+
   @override
   void initState() {
     super.initState();
@@ -477,17 +480,10 @@ class _GameViewState extends State<GameView> {
                       const SizedBox(width: 10),
                       if (widget.first && !isBreakGroup)
                         IconButton(
-                          onPressed: !widget.canPauseGames
-                              ? currentlyRunning
-                                  ? null
-                                  : () {
-                                      startOrPauseGames();
-                                      widget.onStart?.call();
-                                    }
-                              : () {
-                                  startOrPauseGames();
-                                  widget.onStart?.call();
-                                },
+                          onPressed: requestPending ||
+                                  (currentlyRunning && !widget.canPauseGames)
+                              ? null
+                              : () => _handleStart(startOrPauseGames),
                           icon: Icon(currentlyRunning
                               ? Icons.pause
                               : Icons.play_arrow),
@@ -536,6 +532,8 @@ class _GameViewState extends State<GameView> {
                                     reset = true;
                                     gamesWereStarted = false;
                                   });
+                                  _gameManager.resetGamesCommand(
+                                      widget.gameGroup.startTime);
                                 },
                           icon: const Icon(Icons.refresh),
                           color: textColor,
@@ -545,7 +543,9 @@ class _GameViewState extends State<GameView> {
                   ),
                   if (widget.first)
                     IconButton(
-                      onPressed: () => _handleEndGames(context),
+                      onPressed: requestPending
+                          ? null
+                          : () => _handleEndGames(context),
                       icon: Icon(
                         Icons.start,
                         color: textColor,
@@ -574,7 +574,7 @@ class _GameViewState extends State<GameView> {
   Future<void> _handleEndGames(BuildContext context) async {
     final isBreakGroup = _isBreakGroup();
 
-    if (!isBreakGroup && !gamesWereStarted) {
+    if (!isBreakGroup && !gamesWereStarted && !widget.gameGroup.running) {
       if (context.mounted) {
         showError(
           context,
@@ -618,26 +618,77 @@ class _GameViewState extends State<GameView> {
       }
     }
 
+    setState(() => requestPending = true);
     final result = await _gameManager.endCurrentGamesCommand.executeWithFuture(
       widget.gameGroup.startTime,
     );
 
-    setState(() {
-      currentlyRunning = false;
-      reset = true;
-      gamesWereStarted = false;
-    });
-
     if (result) {
-      _settingsManager.setCurrentlyRunningGamesCommand(null);
-      _settingsManager.setCurrentTimeInMillisecondsCommand(null);
+      if (mounted) {
+        setState(() {
+          requestPending = false;
+          currentlyRunning = false;
+          reset = true;
+          gamesWereStarted = false;
+        });
+      }
+      _clearRunningGames();
       _gameManager.getCurrentRoundCommand();
       return;
     }
 
+    // Keep the timer, so that the games can be ended as soon as the backend is reachable again.
+    if (mounted) {
+      setState(() => requestPending = false);
+    }
     if (context.mounted) {
       showError(context, 'Spiele konnten nicht beendet werden');
     }
+    await _reloadPlan();
+  }
+
+  Future<void> _handleStart(void Function() startOrPauseGames) async {
+    if (!currentlyRunning && !gamesWereStarted) {
+      setState(() => requestPending = true);
+      final startable = await _gameManager.startGamesCommand.executeWithFuture(
+        widget.gameGroup.startTime,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => requestPending = false);
+
+      if (!startable) {
+        showError(
+          context,
+          'Der Spielplan wurde geändert und neu geladen. Bitte die Spiele prüfen und noch einmal starten.',
+        );
+        await _reloadPlan();
+        return;
+      }
+    }
+
+    startOrPauseGames();
+    widget.onStart?.call();
+  }
+
+  /// If the running games are gone (e.g. ended in another tab), nothing is running here anymore.
+  Future<void> _reloadPlan() async {
+    try {
+      await _gameManager.getCurrentRoundCommand.executeWithFuture();
+    } catch (e) {
+      return;
+    }
+    final running = _settingsManager.currentlyRunningGames;
+    if (running != null &&
+        !_gameManager.gameGroups.any((group) => group.startTime == running)) {
+      _clearRunningGames();
+    }
+  }
+
+  void _clearRunningGames() {
+    _settingsManager.setCurrentlyRunningGamesCommand(null);
+    _settingsManager.setCurrentTimeInMillisecondsCommand(null);
   }
 }
 

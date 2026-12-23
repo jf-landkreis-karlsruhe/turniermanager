@@ -238,7 +238,7 @@ class _AdminViewState extends State<AdminView> {
 
                           if (!result && context.mounted) {
                             showError(context,
-                                'Nächste Runde konnte nicht gestartet werden!');
+                                'Nächste Runde konnte nicht gestartet werden. Bitte prüfen, ob noch Spiele laufen und jede Altersgruppe eine Ligagröße hat.');
                           }
                         },
                         child: const Text('OK'),

@@ -30,6 +30,12 @@ abstract class GameRestApi {
 
   Future<ResultsDto?> getResults(String ageGroupId);
 
+  /// Marks the games as running. Returns false only if the backend knows no open
+  /// games at this time. Without a connection the games can still be started.
+  Future<bool> startGames(DateTime originalStart);
+
+  Future<void> resetGames(DateTime originalStart);
+
   Future<bool> endCurrentGames(DateTime originalStart);
 
   Future<bool> startNextRound(RoundSettingsDto settings);
@@ -65,6 +71,8 @@ class GameRestApiImplementation extends RestClient implements GameRestApi {
   late final String printResultsPath;
   late final Uri getAllGameGroupsUri;
   late final Uri getAllGamesUri;
+  late final Uri startSlotUri;
+  late final Uri resetSlotUri;
   late final Uri refreshTimingsUri;
   late final Uri endQualificationDetailedUri;
 
@@ -88,6 +96,8 @@ class GameRestApiImplementation extends RestClient implements GameRestApi {
         Uri.parse('$_baseUri/gameplan/activeGamesSortedDateTimeList');
     getAllGamesUri =
         Uri.parse('$_baseUri/gameplan/get-all-games-listed-extended');
+    startSlotUri = Uri.parse('$_baseUri/games/start-slot');
+    resetSlotUri = Uri.parse('$_baseUri/games/reset-slot');
     refreshTimingsUri = Uri.parse('$_baseUri/games/refresh-timings');
   }
 
@@ -117,6 +127,36 @@ class GameRestApiImplementation extends RestClient implements GameRestApi {
     }
 
     return null;
+  }
+
+  @override
+  Future<bool> startGames(DateTime originalStart) async {
+    try {
+      final response = await client
+          .post(
+            startSlotUri,
+            body: jsonEncode(TimingRequestDto(originalStart).toJson()),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 3));
+
+      return response.statusCode != 404;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> resetGames(DateTime originalStart) async {
+    try {
+      await client.post(
+        resetSlotUri,
+        body: jsonEncode(TimingRequestDto(originalStart).toJson()),
+        headers: headers,
+      );
+    } catch (e) {
+      // The timer is reset anyway, starting again marks the games as running.
+    }
   }
 
   @override
@@ -341,6 +381,12 @@ class GameTestRestApi extends GameRestApi {
     AgeGroupDto('2', 'Altersklasse 2'),
     AgeGroupDto('3', 'Altersklasse 3'),
   ];
+
+  @override
+  Future<bool> startGames(DateTime originalStart) async => true;
+
+  @override
+  Future<void> resetGames(DateTime originalStart) async {}
 
   @override
   Future<bool> endCurrentGames(DateTime originalStart) async {

@@ -18,6 +18,9 @@ abstract class GameManager extends ChangeNotifier {
   late Command<String, void> getResultsCommand;
   late Command<String, void> getResultsByAgeGroupNameCommand;
 
+  /// Returns false if the plan changed and there are no games at this time anymore.
+  late Command<DateTime, bool> startGamesCommand;
+  late Command<DateTime, void> resetGamesCommand;
   late Command<DateTime, bool> endCurrentGamesCommand;
   late Command<RoundSettings, bool> startNextRoundCommand;
   late Command<void, void> getCurrentRoundCommand;

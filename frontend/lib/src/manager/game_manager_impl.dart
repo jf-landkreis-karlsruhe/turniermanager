@@ -40,6 +40,10 @@ class GameManagerImplementation extends ChangeNotifier implements GameManager {
   late Command<String, void> getResultsByAgeGroupNameCommand;
 
   @override
+  late Command<DateTime, bool> startGamesCommand;
+  @override
+  late Command<DateTime, void> resetGamesCommand;
+  @override
   late Command<DateTime, bool> endCurrentGamesCommand;
   @override
   late Command<RoundSettings, bool> startNextRoundCommand;
@@ -181,6 +185,19 @@ class GameManagerImplementation extends ChangeNotifier implements GameManager {
         }
 
         results = _resultsMapper.map(result);
+      },
+    );
+
+    startGamesCommand = Command.createAsync(
+      (originalStart) async {
+        return await _gameRestApi.startGames(originalStart);
+      },
+      initialValue: false,
+    );
+
+    resetGamesCommand = Command.createAsyncNoResult(
+      (originalStart) async {
+        await _gameRestApi.resetGames(originalStart);
       },
     );
 

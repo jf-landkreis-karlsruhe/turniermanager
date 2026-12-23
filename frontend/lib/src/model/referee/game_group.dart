@@ -9,4 +9,7 @@ class GameGroup {
   DateTime startTime;
   int playTimeInSeconds;
   List<Game> games = [];
+
+  /// The backend knows these games as started, even after a page reload.
+  bool running = false;
 }
