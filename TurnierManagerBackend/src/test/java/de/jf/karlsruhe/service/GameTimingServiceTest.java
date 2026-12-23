@@ -2,6 +2,7 @@ package de.jf.karlsruhe.service;
 
 import de.jf.karlsruhe.IntegrationTest;
 import de.jf.karlsruhe.model.base.*;
+import de.jf.karlsruhe.model.dto.StartQualificationDTO;
 import de.jf.karlsruhe.model.enums.GameStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ class GameTimingServiceTest extends IntegrationTest {
     void plan() {
         createTournament();
         createAgeGroup("U13", 4, 1);
-        generator.startQualification();
+        generator.startQualification(StartQualificationDTO.fullRoundRobin());
     }
 
     @Test

@@ -4,6 +4,7 @@ import de.jf.karlsruhe.IntegrationTest;
 import de.jf.karlsruhe.model.base.*;
 import de.jf.karlsruhe.model.dto.BreakGlobalCreationDTO;
 import de.jf.karlsruhe.model.dto.BreakSingleCreationDTO;
+import de.jf.karlsruhe.model.dto.StartQualificationDTO;
 import de.jf.karlsruhe.model.enums.ScheduledItemType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ class BreakScheduleServiceTest extends IntegrationTest {
         createTournament();
         u13 = createAgeGroup("U13", 4, 2);
         u17 = createAgeGroup("U17", 6, 1);
-        generator.startQualification();
+        generator.startQualification(StartQualificationDTO.fullRoundRobin());
     }
 
     @Test

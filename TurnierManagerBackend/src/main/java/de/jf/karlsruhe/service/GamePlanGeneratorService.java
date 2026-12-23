@@ -3,11 +3,14 @@ package de.jf.karlsruhe.service;
 import de.jf.karlsruhe.model.base.*;
 import de.jf.karlsruhe.model.dto.EmergencyGameInsertationDTO;
 import de.jf.karlsruhe.model.dto.EndQualificationRoundDetailedDTO;
+import de.jf.karlsruhe.model.dto.PlannedAgeGroupDTO;
+import de.jf.karlsruhe.model.dto.StartQualificationDTO;
 import de.jf.karlsruhe.model.dto.TeamStatsDTO;
 import de.jf.karlsruhe.model.enums.GameStatus;
 import de.jf.karlsruhe.model.enums.RoundType;
 import de.jf.karlsruhe.model.enums.ScheduledItemType;
 import de.jf.karlsruhe.model.repos.*;
+import de.jf.karlsruhe.util.FairFixtureSelector;
 import de.jf.karlsruhe.util.RoundRobinScheduler;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -35,24 +38,35 @@ public class GamePlanGeneratorService {
     /**
      * Sammelt die nächstverfügbare Startzeit für alle Pitches einer Altersgruppe,
      * unter Berücksichtigung der Break Time.
+     *
+     * @param earliestStart Vor diesem Zeitpunkt wird kein Spiel geplant.
      */
     public Map<Pitch, LocalDateTime> getNextAvailableTimePerPitch(
-            AgeGroup ageGroup, LocalDateTime tournamentStartTime, int initialBreakSeconds) {
+            AgeGroup ageGroup, LocalDateTime earliestStart, int initialBreakSeconds) {
 
-        List<Pitch> pitches = pitchRepository.findByAgeGroup(ageGroup);
         Map<Pitch, LocalDateTime> pitchNextAvailableTimes = new HashMap<>();
-
-        for (Pitch pitch : pitches) {
-            Optional<LocalDateTime> latestEndTime = scheduledItemRepository.findLatestEndTimeByPitchId(pitch.getId());
-
-            LocalDateTime nextAvailableTime = latestEndTime
-                    // Fügt die Standard-Pause in Sekunden hinzu
+        for (Pitch pitch : pitchRepository.findByAgeGroup(ageGroup)) {
+            LocalDateTime nextAvailableTime = scheduledItemRepository.findLatestEndTimeByPitchId(pitch.getId())
                     .map(time -> time.plusSeconds(initialBreakSeconds))
-                    .orElse(tournamentStartTime);
-
+                    .filter(time -> time.isAfter(earliestStart))
+                    .orElse(earliestStart);
             pitchNextAvailableTimes.put(pitch, nextAvailableTime);
         }
         return pitchNextAvailableTimes;
+    }
+
+    /**
+     * Frühester Beginn einer Altersgruppe. Eine eigene Startzeit wird auf das nächste gemeinsame Zeitfenster
+     * gelegt, damit die Spiele aller Gruppen weiterhin gleichzeitig angepfiffen werden.
+     */
+    private LocalDateTime earliestStart(AgeGroup ageGroup, LocalDateTime roundStart, Tournament tournament) {
+        LocalDateTime ownStart = ageGroup.getStartTime();
+        if (ownStart == null || !ownStart.isAfter(roundStart)) {
+            return roundStart;
+        }
+        long slot = tournament.getPlayTimeInSeconds() + tournament.getBreakTimeInSeconds();
+        long slots = Math.ceilDiv(Duration.between(roundStart, ownStart).getSeconds(), slot);
+        return roundStart.plusSeconds(slots * slot);
     }
 
     /**
@@ -81,7 +95,7 @@ public class GamePlanGeneratorService {
     }
 
     @Transactional
-    public void generateScheduleForMultipleLeague(List<League> leagues, Tournament tournament) {
+    public void generateScheduleForMultipleLeague(List<League> leagues, Tournament tournament, LocalDateTime roundStart) {
         List<List<GameSchedulingTask>> tasksPerLeague = new ArrayList<>();
 
         for (League league : leagues) {
@@ -104,7 +118,7 @@ public class GamePlanGeneratorService {
             AgeGroup ageGroup = task.ageGroup();
 
             Map<Pitch, LocalDateTime> pitchNextAvailableTimes = ageGroupPitchMaps.computeIfAbsent(ageGroup,
-                    ag -> getNextAvailableTimePerPitch(ag, tournament.getStartTime(), breakTimeSeconds));
+                    ag -> getNextAvailableTimePerPitch(ag, earliestStart(ag, roundStart, tournament), breakTimeSeconds));
 
             Pitch bestPitch = findBestAvailablePitch(pitchNextAvailableTimes);
             LocalDateTime startTime = pitchNextAvailableTimes.get(bestPitch);
@@ -164,50 +178,74 @@ public class GamePlanGeneratorService {
     }
 
 
-    @Transactional
-    public void generateScheduleForSingleLeague(League league, Tournament tournament) {
-
+    /**
+     * Plant die Spiele einer Liga.
+     *
+     * @param latestEnd Alle Spiele müssen bis dahin beendet sein, {@code null} für jeder gegen jeden.
+     */
+    private PlannedAgeGroupDTO generateScheduleForSingleLeague(League league, Tournament tournament, LocalDateTime latestEnd) {
         AgeGroup ageGroup = league.getAgeGroup();
-        int playTimeSeconds = tournament.getPlayTimeInSeconds();
         int breakTimeSeconds = tournament.getBreakTimeInSeconds();
+        Duration gameDuration = Duration.ofSeconds(tournament.getPlayTimeInSeconds());
+        Map<Pitch, LocalDateTime> pitchNextAvailableTimes = getNextAvailableTimePerPitch(
+                ageGroup, earliestStart(ageGroup, tournament.getStartTime(), tournament), breakTimeSeconds);
 
-        Duration gameDuration = Duration.ofSeconds(playTimeSeconds);
+        int maxGames = latestEnd == null
+                ? Integer.MAX_VALUE
+                : countGamesUntil(latestEnd, pitchNextAvailableTimes.values(), gameDuration, breakTimeSeconds);
+        List<RoundRobinScheduler.GamePair> fixtures = FairFixtureSelector.select(league.getTeams(), maxGames);
 
-        List<RoundRobinScheduler.GamePair> allFixtures = RoundRobinScheduler.generateSortedFixtures(league.getTeams());
-
-        LocalDateTime tournamentStartTime = tournament.getStartTime();
-        Map<Pitch, LocalDateTime> pitchNextAvailableTimes =
-                getNextAvailableTimePerPitch(ageGroup, tournamentStartTime, breakTimeSeconds);
+        Map<UUID, Integer> gamesPerTeam = new HashMap<>();
+        league.getTeams().forEach(team -> gamesPerTeam.put(team.getId(), 0));
+        LocalDateTime firstStart = null;
+        LocalDateTime lastEnd = null;
 
         int nextNumber = getNextGameNumber();
-        for (RoundRobinScheduler.GamePair pairing : allFixtures) {
+        for (RoundRobinScheduler.GamePair pairing : fixtures) {
 
             Pitch bestPitch = findBestAvailablePitch(pitchNextAvailableTimes);
-            LocalDateTime desiredStartTime = pitchNextAvailableTimes.get(bestPitch);
+            LocalDateTime startTime = pitchNextAvailableTimes.get(bestPitch);
+            LocalDateTime endTime = startTime.plus(gameDuration);
 
-            LocalDateTime actualEndTime = desiredStartTime.plus(gameDuration);
-
-            ScheduleItem gameItem = ScheduleItem.builder()
+            ScheduleItem gameItem = scheduledItemRepository.save(ScheduleItem.builder()
                     .ageGroup(ageGroup)
                     .itemType(ScheduledItemType.GAME)
-                    .startTime(desiredStartTime)
-                    .endTime(actualEndTime)
+                    .startTime(startTime)
+                    .endTime(endTime)
                     .scheduledPitch(bestPitch)
                     .status(GameStatus.SCHEDULED)
                     .league(league)
-                    .build();
-            gameItem = scheduledItemRepository.save(gameItem);
+                    .build());
 
-            ScheduledGame game = ScheduledGame.builder()
+            scheduledGameRepository.save(ScheduledGame.builder()
                     .teamA(pairing.teamA())
                     .teamB(pairing.teamB())
                     .gameNumber(nextNumber++)
                     .scheduleItem(gameItem)
-                    .build();
-            scheduledGameRepository.save(game);
+                    .build());
 
-            pitchNextAvailableTimes.put(bestPitch, actualEndTime.plusSeconds(breakTimeSeconds));
+            pitchNextAvailableTimes.put(bestPitch, endTime.plusSeconds(breakTimeSeconds));
+            gamesPerTeam.merge(pairing.teamA().getId(), 1, Integer::sum);
+            gamesPerTeam.merge(pairing.teamB().getId(), 1, Integer::sum);
+            if (firstStart == null || startTime.isBefore(firstStart)) firstStart = startTime;
+            if (lastEnd == null || endTime.isAfter(lastEnd)) lastEnd = endTime;
         }
+
+        IntSummaryStatistics perTeam = gamesPerTeam.values().stream().mapToInt(Integer::intValue).summaryStatistics();
+        return new PlannedAgeGroupDTO(ageGroup.getName(), fixtures.size(),
+                gamesPerTeam.isEmpty() ? 0 : perTeam.getMin(), gamesPerTeam.isEmpty() ? 0 : perTeam.getMax(),
+                firstStart, lastEnd);
+    }
+
+    private int countGamesUntil(LocalDateTime latestEnd, Collection<LocalDateTime> pitchStartTimes, Duration gameDuration, int breakTimeSeconds) {
+        long slot = gameDuration.getSeconds() + breakTimeSeconds;
+        long games = 0;
+        for (LocalDateTime start : pitchStartTimes) {
+            // Nach dem letzten Spiel ist keine Pause mehr nötig
+            long available = Duration.between(start, latestEnd).getSeconds() + breakTimeSeconds;
+            games += Math.max(0, available / slot);
+        }
+        return (int) games;
     }
 
     /**
@@ -358,7 +396,7 @@ public class GamePlanGeneratorService {
     public void endQualification(int maxTeamsPerLeague, String roundName) {
         Map<UUID, Integer> maxTeams = ageGroupRepository.findAll().stream()
                 .collect(Collectors.toMap(AgeGroup::getId, ageGroup -> maxTeamsPerLeague));
-        startFinalStage(maxTeams, roundName);
+        startFinalStage(maxTeams, roundName, null);
     }
 
     /**
@@ -369,23 +407,34 @@ public class GamePlanGeneratorService {
         Tournament tournament = tournamentRepository.findAll().getFirst();
         tournament.setPlayTimeInSeconds(dto.playTimeInSeconds());
         tournament.setBreakTimeInSeconds(dto.breakTimeInSeconds());
-        startFinalStage(dto.maxTeamsPerLeaguePerAgeGroup(), dto.roundName());
+        startFinalStage(dto.maxTeamsPerLeaguePerAgeGroup(), dto.roundName(), dto.startTime());
     }
 
-    private void startFinalStage(Map<UUID, Integer> maxTeamsPerAgeGroup, String roundName) {
+    private void startFinalStage(Map<UUID, Integer> maxTeamsPerAgeGroup, String roundName, LocalDateTime startTime) {
         List<League> qualificationLeagues = leagueRepository.findAll();
         validateLeagueSizes(qualificationLeagues, maxTeamsPerAgeGroup);
 
         cancelCurrentGames();
 
         Tournament tournament = tournamentRepository.findAll().getFirst();
+        LocalDateTime roundStart = startTime != null ? startTime : nextFreeSlot(tournament);
         Round finalPhase = roundRepository.save(Round.builder().name(roundName).orderIndex(2).roundType(RoundType.FINAL_STAGE).tournament(tournament).build());
         for (League league : qualificationLeagues) {
             if (league.getTeams().isEmpty()) continue;
             AgeGroup ageGroup = league.getAgeGroup();
             List<League> equalLeagues = createEqualLeagues(ageGroup, maxTeamsPerAgeGroup.get(ageGroup.getId()), tournament, finalPhase, rankTeamsByPerformance(league));
-            generateScheduleForMultipleLeague(equalLeagues, tournament);
+            generateScheduleForMultipleLeague(equalLeagues, tournament, roundStart);
         }
+    }
+
+    /** Zeitfenster nach dem letzten verbliebenen Spiel, damit alle Altersgruppen gemeinsam in die Hauptrunde starten. */
+    private LocalDateTime nextFreeSlot(Tournament tournament) {
+        return scheduledItemRepository.findAll().stream()
+                .filter(item -> item.getItemType() == ScheduledItemType.GAME)
+                .map(ScheduleItem::getEndTime)
+                .max(Comparator.naturalOrder())
+                .map(end -> end.plusSeconds(tournament.getBreakTimeInSeconds()))
+                .orElse(tournament.getStartTime());
     }
 
     private void validateLeagueSizes(List<League> leagues, Map<UUID, Integer> maxTeamsPerAgeGroup) {
@@ -452,14 +501,24 @@ public class GamePlanGeneratorService {
         return scheduledGameRepository.findMaxGameNumber().orElse(0) + 1;
     }
 
+    /**
+     * Startet die Qualifikation mit einer Liga je Altersgruppe.
+     *
+     * @return Zusammenfassung des Plans je Altersgruppe
+     */
     @Transactional
-    public void startQualification() {
+    public List<PlannedAgeGroupDTO> startQualification(StartQualificationDTO options) {
         if (roundRepository.count() > 0) {
             throw new IllegalStateException("Es wurde bereits eine Runde gestartet.");
         }
-        Tournament tournament = tournamentRepository.findAll().getFirst();
+        Tournament tournament = tournamentRepository.findAll().stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Es wurde noch kein Turnier angelegt."));
 
-        // 1. Die Runde erstellen
+        LocalDateTime latestEnd = options.endTime();
+        if (latestEnd != null && options.reservedBreakMinutes() != null) {
+            latestEnd = latestEnd.minusMinutes(options.reservedBreakMinutes());
+        }
+
         Round round = roundRepository.save(Round.builder()
                 .name("Qualifikation")
                 .orderIndex(1)
@@ -467,12 +526,13 @@ public class GamePlanGeneratorService {
                 .tournament(tournament)
                 .build());
 
-        List<AgeGroup> ageGroups = ageGroupRepository.findAll();
-
-        for (AgeGroup ageGroup : ageGroups) {
+        List<PlannedAgeGroupDTO> plan = new ArrayList<>();
+        for (AgeGroup ageGroup : ageGroupRepository.findAll()) {
+            if (options.startTimePerAgeGroup() != null) {
+                ageGroup.setStartTime(options.startTimePerAgeGroup().get(ageGroup.getId()));
+            }
 
             List<Team> teamsInGroup = teamRepository.findByAgeGroup(ageGroup);
-
             League league = leagueRepository.save(League.builder()
                     .name("Liga: " + ageGroup.getName())
                     .tournament(tournament)
@@ -481,11 +541,14 @@ public class GamePlanGeneratorService {
                     .teams(teamsInGroup)
                     .build());
 
-            leagueRepository.save(league);
-
-            // Den Schedule generieren
-            generateScheduleForSingleLeague(league, tournament);
+            PlannedAgeGroupDTO planned = generateScheduleForSingleLeague(league, tournament, latestEnd);
+            if (latestEnd != null && teamsInGroup.size() > 1 && planned.minGamesPerTeam() == 0) {
+                throw new IllegalArgumentException("Bis zur Endzeit kann in der Altersgruppe " + ageGroup.getName()
+                        + " nicht jede Mannschaft mindestens einmal spielen.");
+            }
+            plan.add(planned);
         }
+        return plan;
     }
 
     @Transactional

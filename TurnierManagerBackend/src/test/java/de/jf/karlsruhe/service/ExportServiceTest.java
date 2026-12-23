@@ -1,11 +1,16 @@
 package de.jf.karlsruhe.service;
 
 import de.jf.karlsruhe.IntegrationTest;
+import de.jf.karlsruhe.model.base.Pitch;
 import de.jf.karlsruhe.model.base.ScheduledGame;
+import de.jf.karlsruhe.model.dto.StartQualificationDTO;
 import de.jf.karlsruhe.model.enums.GameStatus;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -23,7 +28,7 @@ class ExportServiceTest extends IntegrationTest {
     void finishedGameWithoutResultHasNoScore() throws Exception {
         createTournament();
         createAgeGroup("U13", 2, 1);
-        generator.startQualification();
+        generator.startQualification(StartQualificationDTO.fullRoundRobin());
         ScheduledGame game = allGames().getFirst();
         setStatus(game, GameStatus.COMPLETED);
 
@@ -43,7 +48,7 @@ class ExportServiceTest extends IntegrationTest {
     void tablesFollowTheRanking() throws Exception {
         createTournament();
         createAgeGroup("U13", 2, 1);
-        generator.startQualification();
+        generator.startQualification(StartQualificationDTO.fullRoundRobin());
         ScheduledGame game = allGames().getFirst();
         scoreService.updateGameScoreByUuid(game.getId(), 3, 8);
 
@@ -57,11 +62,17 @@ class ExportServiceTest extends IntegrationTest {
                 .andExpect(jsonPath("$.tables[0].rows[1].defeats").value(1));
     }
 
+    @ParameterizedTest
+    @CsvSource({"Feld 3,3", "Platz 12,12", "2,2", "Bis 13 Feld 1,Bis 13 Feld 1", "Halle A,Halle A"})
+    void fieldNeverShowsANumberFromElsewhereInTheName(String pitchName, String expected) {
+        assertThat(ExportService.pitchToField(Pitch.builder().name(pitchName).build())).hasToString(expected);
+    }
+
     @Test
     void fileNamesAreSafeForUrlsAndFtp() throws Exception {
         createTournament();
         createAgeGroup("Über 13/14 Jahre", 2, 1);
-        generator.startQualification();
+        generator.startQualification(StartQualificationDTO.fullRoundRobin());
 
         mvc.perform(get("/export/tournament"))
                 .andExpect(jsonPath("$.ageGroups[0].label").value("Über 13/14 Jahre"))

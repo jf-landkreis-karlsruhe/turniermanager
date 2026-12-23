@@ -3,6 +3,8 @@ package de.jf.karlsruhe.controller;
 import de.jf.karlsruhe.model.base.Round;
 import de.jf.karlsruhe.model.dto.EndQualificationRoundDTO;
 import de.jf.karlsruhe.model.dto.EndQualificationRoundDetailedDTO;
+import de.jf.karlsruhe.model.dto.PlannedAgeGroupDTO;
+import de.jf.karlsruhe.model.dto.StartQualificationDTO;
 import de.jf.karlsruhe.model.dto.TournamentCreationDTO;
 import de.jf.karlsruhe.model.enums.RoundType;
 import de.jf.karlsruhe.service.GamePlanGeneratorService;
@@ -11,6 +13,8 @@ import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @CrossOrigin(origins = "*")
 @RestController
@@ -27,8 +31,9 @@ public class TournamentController {
     }
 
     @PostMapping("/start-qualification")
-    private void createTournament() {
-        gamePlanGeneratorService.startQualification();
+    private List<PlannedAgeGroupDTO> startQualification(@RequestBody(required = false) StartQualificationDTO options) {
+        return gamePlanGeneratorService.startQualification(
+                options != null ? options : StartQualificationDTO.fullRoundRobin());
     }
 
 

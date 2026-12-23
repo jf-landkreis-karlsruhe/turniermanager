@@ -13,7 +13,6 @@ import java.text.Normalizer;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -30,7 +29,7 @@ public class ExportService {
 
     private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter ISO_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
-    private static final Pattern NUMBER_PATTERN = Pattern.compile("(\\d+)");
+    private static final Pattern PITCH_PREFIX = Pattern.compile("^(?:Spielfeld|Feld|Platz)\\s+", Pattern.CASE_INSENSITIVE);
 
     @Transactional(readOnly = true)
     public ExportTournamentDTO exportTournament() {
@@ -192,13 +191,11 @@ public class ExportService {
         return pauses;
     }
 
-    private Object pitchToField(Pitch pitch) {
+    /** Der Live-Ticker schreibt selbst "Feld" davor, deshalb wird nur der Rest des Namens ausgegeben. */
+    static Object pitchToField(Pitch pitch) {
         if (pitch == null) return null;
-        Matcher m = NUMBER_PATTERN.matcher(pitch.getName());
-        if (m.find()) {
-            return Integer.parseInt(m.group(1));
-        }
-        return pitch.getName();
+        String field = PITCH_PREFIX.matcher(pitch.getName().trim()).replaceFirst("");
+        return field.matches("\\d{1,9}") ? Integer.valueOf(field) : field;
     }
 
     private String formatLocalDateTime(LocalDateTime ldt) {
