@@ -137,11 +137,38 @@ The `content` field supports basic Markdown (bold, italic, lists, links, heading
       "field": 3,
       "description": "Mittagspause"
     }
+  ],
+  "tables": [
+    {
+      "league": "Liga 1 (U14)",
+      "rows": [
+        {
+          "rank": 1,
+          "team": "TV Musterstadt",
+          "games": 2,
+          "victories": 2,
+          "draws": 0,
+          "defeats": 0,
+          "goalsFor": 50,
+          "goalsAgainst": 31,
+          "points": 6
+        }
+      ]
+    }
   ]
 }
 ```
 
-Match `status` values: `scheduled`, `live`, `completed`
+Match `status` values: `scheduled`, `live`, `completed`. `scoreA` and `scoreB` stay `null` until a result has been entered.
+
+`tables` contains the leagues of the current round.
+
+## Tests
+
+```bash
+npm ci
+npm test
+```
 
 ## Configuration
 

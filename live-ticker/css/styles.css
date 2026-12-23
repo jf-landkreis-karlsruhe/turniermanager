@@ -217,6 +217,87 @@ body {
   margin: 0 auto;
 }
 
+/* ── Umschalter Spielplan / Tabelle ──────────────── */
+.view-switch {
+  display: flex;
+  max-width: calc(600px - 2 * var(--spacing));
+  margin: var(--spacing) auto 0;
+  width: calc(100% - 2 * var(--spacing));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.view-switch[hidden] {
+  display: none;
+}
+
+.view-switch button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-switch button[aria-pressed="true"] {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+/* ── Ligatabelle ─────────────────────────────────── */
+.league-table {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.league-table__title {
+  font-size: 1rem;
+  margin-bottom: 8px;
+}
+
+.league-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.league-table th,
+.league-table td {
+  padding: 8px 4px;
+  text-align: right;
+  border-top: 1px solid var(--color-border);
+}
+
+.league-table th {
+  border-top: 0;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.league-table abbr {
+  text-decoration: none;
+}
+
+.league-table th.league-table__team,
+.league-table td.league-table__team {
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.league-table__points {
+  font-weight: 700;
+}
+
 /* ── Match Card ──────────────────────────────────── */
 .match-card {
   background: var(--color-surface);

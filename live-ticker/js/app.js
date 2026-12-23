@@ -2,6 +2,8 @@ import { fetchTournament, fetchAgeGroup } from './api.js';
 import {
   renderTabs,
   renderMatches,
+  renderTables,
+  renderViewSwitch,
   renderInfoCards,
   renderLastUpdated,
   renderTournamentName,
@@ -27,7 +29,8 @@ let activeGroupFile = null;
 let lastUpdatedStamp = null;
 let refreshTimer = null;
 let selectedTeams = new Set();
-let currentMatches = null;
+let currentData = null;
+let activeView = 'matches';
 
 async function init() {
   tournament = await fetchTournament();
@@ -74,7 +77,7 @@ async function switchGroup(groupId) {
   if (groupId === activeGroupId) return;
   activeGroupId = groupId;
   lastUpdatedStamp = null;
-  currentMatches = null;
+  currentData = null;
   const allTabs = [INFO_TAB, ...tournament.ageGroups];
   renderTabs(allTabs, activeGroupId, switchGroup);
   localStorage.setItem('tw_activeTab', groupId);
@@ -98,8 +101,7 @@ async function loadGroup(groupId) {
   hideOffline();
 
   const isInfo = groupId === '__info';
-  showFilterButton(!isInfo);
-  if (!isInfo) renderFilterTags(selectedTeams, removeTeamFilter);
+  updateControls();
 
   if (data.lastUpdated === lastUpdatedStamp) return;
   lastUpdatedStamp = data.lastUpdated;
@@ -108,20 +110,41 @@ async function loadGroup(groupId) {
     renderInfoCards(data.infos);
     renderLastUpdated(null);
   } else {
-    currentMatches = data.matches;
+    currentData = data;
     extractTeams(data.matches);
-    renderMatches(filterMatches(data.matches, selectedTeams), data.pauseTimes);
+    renderCurrentData();
     renderLastUpdated(data.lastUpdated);
   }
+}
+
+function renderCurrentData() {
+  if (activeView === 'tables') {
+    renderTables(currentData.tables);
+  } else {
+    renderMatches(filterMatches(currentData.matches, selectedTeams), currentData.pauseTimes);
+  }
+}
+
+function switchView(view) {
+  activeView = view;
+  updateControls();
+  if (currentData) renderCurrentData();
+}
+
+/** Umschalter nur bei Altersgruppen, Teamfilter nur beim Spielplan anzeigen. */
+function updateControls() {
+  const isInfo = activeGroupId === '__info';
+  const showFilter = !isInfo && activeView === 'matches';
+  renderViewSwitch(!isInfo, activeView, switchView);
+  showFilterButton(showFilter);
+  if (showFilter) renderFilterTags(selectedTeams, removeTeamFilter);
 }
 
 function applyFilter(teams) {
   selectedTeams = teams;
   try { localStorage.setItem('lt_selectedTeams', JSON.stringify([...selectedTeams])); } catch { }
   renderFilterTags(selectedTeams, removeTeamFilter);
-  if (currentMatches) {
-    renderMatches(filterMatches(currentMatches, selectedTeams));
-  }
+  if (currentData) renderCurrentData();
 }
 
 function removeTeamFilter(team) {
@@ -155,9 +178,9 @@ async function refreshCurrent() {
     renderInfoCards(data.infos);
     renderLastUpdated(null);
   } else {
-    currentMatches = data.matches;
+    currentData = data;
     extractTeams(data.matches);
-    renderMatches(filterMatches(data.matches, selectedTeams), data.pauseTimes);
+    renderCurrentData();
     renderLastUpdated(data.lastUpdated);
   }
 }

@@ -38,7 +38,7 @@ export function renderTabs(ageGroups, activeId, onSwitch) {
 export function renderMatches(matches, pauseTimes) {
   hideLoading();
   const now = Date.now();
-  const mergedPauses = mergePauses(pauseTimes || []).filter(p => p.endTime > now);
+  const mergedPauses = mergePauses(pauseTimes || []).filter(p => new Date(p.endTime).getTime() > now);
   const allItems = [...(matches || []), ...mergedPauses];
 
   if (allItems.length === 0) {
@@ -121,7 +121,7 @@ function createMatchCard(match) {
   const card = document.createElement('article');
   card.className = `match-card ${getStatusClass(match.status)}`;
 
-  const showScore = false
+  const showScore = match.scoreA != null && match.scoreB != null;
   const scoreHTML = showScore
     ? `<div class="match-card__score">${formatScore(match.scoreA, match.scoreB)}</div>`
     : `<div class="match-card__vs">vs</div>`;
@@ -144,6 +144,62 @@ function createMatchCard(match) {
     </div>
   `;
   return card;
+}
+
+/* ── Tabellen ─────────────────────────────────────── */
+
+export function renderTables(tables) {
+  hideLoading();
+  matchList.innerHTML = '';
+
+  if (!tables || tables.length === 0) {
+    matchList.innerHTML = `
+      <div class="empty-state">
+        <p class="empty-state__text">Noch keine Tabelle in dieser Gruppe</p>
+      </div>
+    `;
+    return;
+  }
+
+  tables.forEach((table) => {
+    const card = document.createElement('article');
+    card.className = 'league-table';
+    const rows = table.rows
+      .map((r) => `
+        <tr>
+          <td>${Number(r.rank)}</td>
+          <td class="league-table__team">${escapeHTML(r.team)}</td>
+          <td>${Number(r.games)}</td>
+          <td>${Number(r.goalsFor)}:${Number(r.goalsAgainst)}</td>
+          <td class="league-table__points">${Number(r.points)}</td>
+        </tr>`)
+      .join('');
+    card.innerHTML = `
+      <h2 class="league-table__title">${escapeHTML(table.league)}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">#</th>
+            <th scope="col" class="league-table__team">Mannschaft</th>
+            <th scope="col"><abbr title="Spiele">Sp.</abbr></th>
+            <th scope="col">Bälle</th>
+            <th scope="col"><abbr title="Punkte">Pkt.</abbr></th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `;
+    matchList.appendChild(card);
+  });
+}
+
+export function renderViewSwitch(visible, activeView, onSwitch) {
+  const nav = document.getElementById('view-switch');
+  nav.hidden = !visible;
+  nav.querySelectorAll('button').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.view === activeView ? 'true' : 'false');
+    btn.onclick = () => onSwitch(btn.dataset.view);
+  });
 }
 
 let lastUpdatedISO = null;
