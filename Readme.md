@@ -90,6 +90,18 @@ Die Preview-Umgebung nutzt einen direkten Volume-Sync statt FTP.
 
 ---
 
+## Tests
+
+```bash
+cd TurnierManagerBackend && ./mvnw test   # Backend, nutzt eine In-Memory-Datenbank
+cd frontend && flutter test               # Frontend
+cd live-ticker && npm ci && npm test      # Live-Ticker
+```
+
+Bei jedem Push laufen alle Tests automatisch auf GitHub (`.github/workflows/test.yml`).
+
+---
+
 ## Begriffe
 
 #### Altersklasse

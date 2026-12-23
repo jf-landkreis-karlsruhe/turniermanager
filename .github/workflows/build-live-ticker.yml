@@ -20,8 +20,6 @@ jobs:
         run: |
           zip -r ../live-ticker.zip \
             index.html \
-            manifest.json \
-            sw.js \
             css/ \
             js/ \
             assets/ \
