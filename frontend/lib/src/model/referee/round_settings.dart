@@ -11,4 +11,7 @@ class RoundSettings {
 
   /// Name der Runde für /turnier/end-qualification-detailed
   String roundName;
+
+  /// Frühester Beginn der Runde, ohne Angabe direkt im Anschluss.
+  DateTime? startTime;
 }

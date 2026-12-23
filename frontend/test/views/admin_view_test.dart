@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tournament_manager/src/serialization/game_status.dart';
+import 'package:tournament_manager/src/manager/settings_manager.dart';
 import 'package:tournament_manager/src/views/admin_view.dart';
+import 'package:watch_it/watch_it.dart';
 
 import '../support/fake_game_manager.dart';
 import '../support/sample_data.dart';
@@ -403,6 +405,61 @@ void main() {
 
       expect(gameManager.startNextRoundInvocations, 1);
       expect(gameManager.getCurrentRoundInvocations, 1);
+    });
+
+    testWidgets('entered league size survives a rebuild', (tester) async {
+      gameManager.startNextRoundReturns = true;
+      bindLargeTestSurface(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Einstellungen (nächste Runde)'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, testAgeGroupName), '4');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      di<SettingsManager>().setCurrentlyRunningGamesCommand(DateTime(2027));
+      await tester.pumpAndSettle();
+      di<SettingsManager>().setCurrentlyRunningGamesCommand(null);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Nächste Runde'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+
+      expect(gameManager.lastRoundSettings?.numberPerRounds.values, [4]);
+    });
+
+    testWidgets('start time of the next round can be set and removed',
+        (tester) async {
+      bindLargeTestSurface(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Einstellungen (nächste Runde)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start: direkt im Anschluss'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Startzeit wählen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK').last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Uhr'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Startzeit entfernen'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start: direkt im Anschluss'), findsOneWidget);
     });
 
     testWidgets('next round failure shows snackbar', (tester) async {

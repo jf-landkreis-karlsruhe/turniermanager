@@ -4,6 +4,7 @@ import 'package:tournament_manager/src/constants.dart';
 import 'package:tournament_manager/src/manager/game_manager_base.dart';
 import 'package:tournament_manager/src/views/results_view.dart';
 import 'package:tournament_manager/src/views/schedule_view.dart';
+import 'package:tournament_manager/src/views/display_settings.dart';
 import 'package:watch_it/watch_it.dart';
 
 class AgeGroupView extends StatefulWidget with WatchItStatefulWidgetMixin {
@@ -67,7 +68,8 @@ class _AgeGroupViewState extends State<AgeGroupView> {
       );
     }
 
-    return Scaffold(
+    return DisplayFrame(
+      child: Scaffold(
       appBar: AppBar(
         leading: const Center(
           child: Text(
@@ -81,6 +83,7 @@ class _AgeGroupViewState extends State<AgeGroupView> {
             ageGroup.name,
             style: Constants.largeHeaderTextStyle,
           ),
+          const DisplaySettingsButton(),
         ],
       ),
       body: Row(
@@ -92,6 +95,7 @@ class _AgeGroupViewState extends State<AgeGroupView> {
             child: ResultsContentView(ageGroup: ageGroup),
           ),
         ],
+      ),
       ),
     );
   }

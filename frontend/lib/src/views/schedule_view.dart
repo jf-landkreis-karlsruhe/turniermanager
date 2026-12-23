@@ -4,10 +4,12 @@ import 'package:intl/intl.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:tournament_manager/src/constants.dart';
 import 'package:tournament_manager/src/manager/game_manager_base.dart';
+import 'package:tournament_manager/src/manager/settings_manager.dart';
 import 'package:tournament_manager/src/model/age_group.dart';
 import 'package:tournament_manager/src/model/schedule/league.dart';
 import 'package:tournament_manager/src/model/schedule/match_schedule_entry.dart';
 import 'package:tournament_manager/src/serialization/schedule/item_type.dart';
+import 'package:tournament_manager/src/views/display_settings.dart';
 import 'package:watch_it/watch_it.dart';
 
 class ScheduleView extends StatefulWidget with WatchItStatefulWidgetMixin {
@@ -74,7 +76,8 @@ class _ScheduleViewState extends State<ScheduleView> {
       );
     }
 
-    return Scaffold(
+    return DisplayFrame(
+      child: Scaffold(
       appBar: AppBar(
         leading: const Center(
           child: Text(
@@ -99,9 +102,11 @@ class _ScheduleViewState extends State<ScheduleView> {
             style: Constants.largeHeaderTextStyle,
           ),
           const SizedBox(width: 10),
+          const DisplaySettingsButton(),
         ],
       ),
       body: ScheduleContentView(ageGroup: ageGroup),
+      ),
     );
   }
 }
@@ -138,7 +143,7 @@ class _ScheduleContentViewState extends State<ScheduleContentView> {
       final GameManager gameManager = di<GameManager>();
       gameManager.getScheduleCommand(widget.ageGroup.id);
 
-      if (amountItems > 0) {
+      if (amountItems > 0 && di<SettingsManager>().autoScroll) {
         itemScrollController.scrollTo(
             index: currentScrollIndex,
             duration: const Duration(seconds: 2),

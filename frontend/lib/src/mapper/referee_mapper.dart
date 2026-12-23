@@ -71,6 +71,7 @@ class RefereeMapper {
       model.gameSettings.playTime,
       model.gameSettings.breakTime,
       model.roundName,
+      model.startTime,
     );
   }
 

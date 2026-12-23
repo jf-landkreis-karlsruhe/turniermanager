@@ -8,7 +8,20 @@ class FakeSettingsManager with ChangeNotifier implements SettingsManager {
     this.canPause = false,
     this.currentlyRunningGames,
     this.currentTimeInMilliseconds,
+    this.autoScroll = true,
+    this.displayMargin = 0,
   }) {
+    getDisplaySettingsCommand = Command.createAsyncNoParamNoResult(() async {});
+    setAutoScrollCommand = Command.createSyncNoResult<bool>((value) {
+      autoScroll = value;
+      notifyListeners();
+    });
+    setDisplayMarginCommand =
+        Command.createSyncNoResult<double>((value) {
+      displayMargin = value;
+      notifyListeners();
+    });
+
     getCanPauseCommand = Command.createAsyncNoParamNoResult(() async {});
     setCanPauseCommand = Command.createAsyncNoResult<bool>((value) async {
       canPause = value;
@@ -49,6 +62,21 @@ class FakeSettingsManager with ChangeNotifier implements SettingsManager {
 
   @override
   late Command<int?, void> setCurrentTimeInMillisecondsCommand;
+
+  @override
+  late Command<void, void> getDisplaySettingsCommand;
+
+  @override
+  late Command<bool, void> setAutoScrollCommand;
+
+  @override
+  late Command<double, void> setDisplayMarginCommand;
+
+  @override
+  bool autoScroll;
+
+  @override
+  double displayMargin;
 
   @override
   bool canPause;

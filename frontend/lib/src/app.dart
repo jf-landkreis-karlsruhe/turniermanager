@@ -37,6 +37,7 @@ class MainWidget extends StatelessWidget {
                   state.uri.queryParameters[ScheduleView.ageGroupQueryParam] ??
                       "Altersklasse ??";
               gameManager.getScheduleByAgeGroupNameCommand(ageGroupParam);
+              di<SettingsManager>().getDisplaySettingsCommand();
 
               return ScheduleView(ageGroupParam);
             },
@@ -51,6 +52,7 @@ class MainWidget extends StatelessWidget {
                   state.uri.queryParameters[ResultsView.ageGroupQueryParam] ??
                       "Altersklasse ??";
               gameManager.getResultsByAgeGroupNameCommand(ageGroupParam);
+              di<SettingsManager>().getDisplaySettingsCommand();
 
               return ResultsView(ageGroupParam);
             },
@@ -66,6 +68,7 @@ class MainWidget extends StatelessWidget {
                       "Altersklasse ??";
               gameManager.getScheduleByAgeGroupNameCommand(ageGroupParam);
               gameManager.getResultsByAgeGroupNameCommand(ageGroupParam);
+              di<SettingsManager>().getDisplaySettingsCommand();
 
               return AgeGroupView(ageGroupName: ageGroupParam);
             },

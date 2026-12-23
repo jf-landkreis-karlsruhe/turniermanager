@@ -50,7 +50,6 @@ flutter:
         - asset: assets/fonts/NotoSans-Regular.ttf
 
   assets:
-    - assets/images/
     - assets/sounds/
     - assets/textfiles/
     - assets/fonts/

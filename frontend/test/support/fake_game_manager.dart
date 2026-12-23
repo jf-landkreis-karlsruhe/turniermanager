@@ -41,8 +41,9 @@ class FakeGameManager extends ChangeNotifier implements GameManager {
       initialValue: false,
     );
     startNextRoundCommand = Command.createAsync<RoundSettings, bool>(
-      (_) async {
+      (settings) async {
         startNextRoundInvocations++;
+        lastRoundSettings = settings;
         return startNextRoundReturns;
       },
       initialValue: false,
@@ -147,6 +148,7 @@ class FakeGameManager extends ChangeNotifier implements GameManager {
 
   bool startNextRoundReturns = false;
   int startNextRoundInvocations = 0;
+  RoundSettings? lastRoundSettings;
 
   bool addBreakReturns = false;
   int addBreakInvocations = 0;

@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:tournament_manager/src/constants.dart';
 import 'package:tournament_manager/src/manager/game_manager_base.dart';
+import 'package:tournament_manager/src/manager/settings_manager.dart';
 import 'package:tournament_manager/src/model/age_group.dart';
 import 'package:tournament_manager/src/model/results/league.dart';
+import 'package:tournament_manager/src/views/display_settings.dart';
 import 'package:watch_it/watch_it.dart';
 
 class ResultsView extends StatefulWidget with WatchItStatefulWidgetMixin {
@@ -70,7 +72,8 @@ class _ResultsViewState extends State<ResultsView> {
       );
     }
 
-    return Scaffold(
+    return DisplayFrame(
+      child: Scaffold(
       appBar: AppBar(
         leading: const Center(
           child: Text(
@@ -95,9 +98,11 @@ class _ResultsViewState extends State<ResultsView> {
             style: Constants.largeHeaderTextStyle,
           ),
           const SizedBox(width: 10),
+          const DisplaySettingsButton(),
         ],
       ),
       body: ResultsContentView(ageGroup: ageGroup),
+      ),
     );
   }
 }
@@ -134,7 +139,7 @@ class _ResultsContentViewState extends State<ResultsContentView> {
       final GameManager gameManager = di<GameManager>();
       gameManager.getResultsCommand(widget.ageGroup.id);
 
-      if (amountItems > 0) {
+      if (amountItems > 0 && di<SettingsManager>().autoScroll) {
         itemScrollController.scrollTo(
             index: currentScrollIndex,
             duration: const Duration(seconds: 2),
@@ -290,6 +295,9 @@ class _LeagueViewState extends State<LeagueView> {
     refreshTimer ??= Timer.periodic(
       Duration(seconds: refreshDurationInSecondsInternal.round()),
       (timer) {
+        if (!controller.hasClients || !di<SettingsManager>().autoScroll) {
+          return;
+        }
         if (controller.offset <= controller.position.minScrollExtent) {
           controller.animateTo(
             controller.position.maxScrollExtent,

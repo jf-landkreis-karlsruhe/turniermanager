@@ -54,10 +54,9 @@ class _AdminViewState extends State<AdminView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ageGroups = _gameManager.ageGroups;
       for (final ageGroup in ageGroups) {
-        roundSettings.numberPerRounds.update(
+        roundSettings.numberPerRounds.putIfAbsent(
           ageGroup.id,
-          (value) => Constants.maxNumberOfTeamsDefault,
-          ifAbsent: () => Constants.maxNumberOfTeamsDefault,
+          () => Constants.maxNumberOfTeamsDefault,
         );
       }
     });
@@ -125,10 +124,9 @@ class _AdminViewState extends State<AdminView> {
 
     if (ageGroups.isNotEmpty) {
       for (final ageGroup in ageGroups) {
-        roundSettings.numberPerRounds.update(
+        roundSettings.numberPerRounds.putIfAbsent(
           ageGroup.id,
-          (value) => Constants.maxNumberOfTeamsDefault,
-          ifAbsent: () => Constants.maxNumberOfTeamsDefault,
+          () => Constants.maxNumberOfTeamsDefault,
         );
       }
     }
@@ -345,6 +343,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     super.dispose();
   }
 
+  Future<void> _pickStartTime() async {
+    final now = DateTime.now();
+    final time = await showTimePicker(
+      context: context,
+      initialTime:
+          TimeOfDay.fromDateTime(widget.roundSettings.startTime ?? now),
+    );
+    if (time == null || !mounted) {
+      return;
+    }
+    setState(() {
+      widget.roundSettings.startTime =
+          DateTime(now.year, now.month, now.day, time.hour, time.minute);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -412,6 +426,30 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
                 widget.roundSettings.gameSettings.playTime = result;
               },
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.roundSettings.startTime == null
+                        ? 'Start: direkt im Anschluss'
+                        : 'Start: ${DateFormat.Hm().format(widget.roundSettings.startTime!)} Uhr',
+                  ),
+                ),
+                if (widget.roundSettings.startTime != null)
+                  IconButton(
+                    icon: const Icon(Icons.clear),
+                    tooltip: 'Startzeit entfernen',
+                    onPressed: () => setState(
+                        () => widget.roundSettings.startTime = null),
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.access_time),
+                  tooltip: 'Startzeit wählen',
+                  onPressed: _pickStartTime,
+                ),
+              ],
             ),
           ],
         ),

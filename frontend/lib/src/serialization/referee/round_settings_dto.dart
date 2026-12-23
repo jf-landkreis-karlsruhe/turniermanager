@@ -12,6 +12,7 @@ class RoundSettingsDto {
     this.playTimeInSeconds,
     this.breakTimeInSeconds,
     this.roundName,
+    this.startTime,
   );
 
   /// Altersgruppen-ID (UUID-String) -> max. Teams pro Liga
@@ -19,6 +20,7 @@ class RoundSettingsDto {
   final int playTimeInSeconds;
   final int breakTimeInSeconds;
   final String roundName;
+  final DateTime? startTime;
 
   factory RoundSettingsDto.fromJson(Map<String, dynamic> json) =>
       _$RoundSettingsDtoFromJson(json);

@@ -14,6 +14,17 @@ abstract class SettingsManager with ChangeNotifier {
   late Command<void, void> getCurrentTimeInMillisecondsCommand;
   late Command<int?, void> setCurrentTimeInMillisecondsCommand;
   int? get currentTimeInMilliseconds;
+
+  /// Lädt [autoScroll] und [displayMargin].
+  late Command<void, void> getDisplaySettingsCommand;
+
+  /// Automatisches Scrollen in Spielplan und Ergebnissen.
+  late Command<bool, void> setAutoScrollCommand;
+  bool get autoScroll;
+
+  /// Zusätzlicher Rand der Anzeigeseiten in Pixeln, falls der Bildschirm etwas verdeckt.
+  late Command<double, void> setDisplayMarginCommand;
+  double get displayMargin;
 }
 
 class SettingsManagerImplementation
@@ -22,6 +33,8 @@ class SettingsManagerImplementation
   final String _canPauseKey = 'canPause';
   final String _currentlyRunningGamesKey = 'currentlyRunningGames';
   final String _currentTimeInMinutesKey = 'currentTimeInMinutes';
+  final String _autoScrollKey = 'autoScroll';
+  final String _displayMarginKey = 'displayMargin';
 
   @override
   late Command<void, void> getCanPauseCommand;
@@ -62,7 +75,49 @@ class SettingsManagerImplementation
     notifyListeners();
   }
 
+  @override
+  late Command<void, void> getDisplaySettingsCommand;
+  @override
+  late Command<bool, void> setAutoScrollCommand;
+  @override
+  late Command<double, void> setDisplayMarginCommand;
+
+  bool _autoScroll = true;
+  @override
+  bool get autoScroll => _autoScroll;
+
+  double _displayMargin = 0;
+  @override
+  double get displayMargin => _displayMargin;
+
   SettingsManagerImplementation() {
+    getDisplaySettingsCommand = Command.createAsyncNoParamNoResult(
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        _autoScroll = prefs.getBool(_autoScrollKey) ?? true;
+        _displayMargin = prefs.getDouble(_displayMarginKey) ?? 0;
+        notifyListeners();
+      },
+    );
+
+    setAutoScrollCommand = Command.createSyncNoResult(
+      (value) {
+        _autoScroll = value;
+        notifyListeners();
+        SharedPreferences.getInstance()
+            .then((prefs) => prefs.setBool(_autoScrollKey, value));
+      },
+    );
+
+    setDisplayMarginCommand = Command.createSyncNoResult(
+      (value) {
+        _displayMargin = value;
+        notifyListeners();
+        SharedPreferences.getInstance()
+            .then((prefs) => prefs.setDouble(_displayMarginKey, value));
+      },
+    );
+
     getCanPauseCommand = Command.createAsyncNoParamNoResult(
       () async {
         var prefs = await SharedPreferences.getInstance();

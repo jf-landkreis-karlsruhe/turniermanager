@@ -12,6 +12,9 @@ RoundSettingsDto _$RoundSettingsDtoFromJson(Map<String, dynamic> json) =>
       (json['playTimeInSeconds'] as num).toInt(),
       (json['breakTimeInSeconds'] as num).toInt(),
       json['roundName'] as String,
+      json['startTime'] == null
+          ? null
+          : DateTime.parse(json['startTime'] as String),
     );
 
 Map<String, dynamic> _$RoundSettingsDtoToJson(RoundSettingsDto instance) =>
@@ -20,4 +23,5 @@ Map<String, dynamic> _$RoundSettingsDtoToJson(RoundSettingsDto instance) =>
       'playTimeInSeconds': instance.playTimeInSeconds,
       'breakTimeInSeconds': instance.breakTimeInSeconds,
       'roundName': instance.roundName,
+      'startTime': instance.startTime?.toIso8601String(),
     };
